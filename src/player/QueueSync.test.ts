@@ -161,7 +161,12 @@ it('saves right away what happens with the screen locked', async () => {
   t.audio.playTo(25);
   // The phone freezes the page once the music stops, so no timer runs
   t.engine.pause();
+  await settle();
   expect(t.server.saved?.position).toBe(25);
+  t.engine.resume();
+  t.engine.next();
+  await settle();
+  expect(t.server.saved).toMatchObject({ index: 1, position: 0 });
 });
 
 it('does not overwrite another device with what could not be saved hours ago', async () => {

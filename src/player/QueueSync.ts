@@ -130,7 +130,8 @@ export class QueueSync {
     this.onOffer(null);
     window.clearTimeout(this.timer);
     if (document.visibilityState === 'hidden') {
-      this.flush(); // timers may never run
+      // Timers may never run. The position of a new song is only known after this event.
+      queueMicrotask(() => this.flush());
       return;
     }
     this.timer = window.setTimeout(() => {
@@ -147,7 +148,7 @@ export class QueueSync {
   }
 
   private flush(): void {
-    if (!this.dirty) return;
+    if (!this.dirty || this.stopped) return;
     window.clearTimeout(this.timer);
     this.dirty = false;
     this.savedAt = Date.now();
