@@ -3,11 +3,11 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 export function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div role="alert" className="py-12 text-center">
-      <p className="text-sm text-[#a7a7a7]">No se pudo cargar. Comprueba la conexión.</p>
+      <p className="text-sm text-muted">No se pudo cargar. Comprueba la conexión.</p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-4 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-sm font-semibold"
+        className="mt-4 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold hover:bg-white/15"
       >
         Reintentar
       </button>
@@ -18,8 +18,8 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
 export function LoadStatus({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   if (failed) return <LoadError onRetry={onRetry} />;
   return (
-    <div className="flex justify-center py-12 text-[#a7a7a7]">
-      <Loader2 className="w-6 h-6 animate-spin" />
+    <div className="flex justify-center py-12 text-muted">
+      <Loader2 className="h-6 w-6 animate-spin" />
     </div>
   );
 }
@@ -40,14 +40,14 @@ export function DetailStatus({
         type="button"
         onClick={onBack}
         aria-label="Volver"
-        className="p-2 -ml-2 rounded-full text-white/90 hover:bg-white/10"
+        className="-ml-2 rounded-full p-2 text-white/90 hover:bg-white/10"
       >
-        <ArrowLeft className="w-6 h-6" />
+        <ArrowLeft className="h-6 w-6" />
       </button>
       {failed ? (
         <LoadError onRetry={onRetry} />
       ) : (
-        <div className="h-64 rounded-xl bg-white/5 animate-pulse mt-4" />
+        <div className="mt-4 h-64 animate-pulse rounded-xl bg-white/5" />
       )}
     </div>
   );

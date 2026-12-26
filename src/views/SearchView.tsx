@@ -1,203 +1,193 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
-import { search, type SearchResult } from '../api/subsonic';
-import { CoverArt } from '../components/CoverArt';
+import { History, Loader2, Search, X } from 'lucide-react';
+import { search, type Matches } from '../api/library';
+import { AlbumCard, ArtistRow, GRID } from '../components/Cards';
 import { LoadError } from '../components/LoadStatus';
-import { SongRow } from '../components/SongRow';
-import { useAuth } from '../context/AuthContext';
-import { usePlayer } from '../context/PlayerContext';
-import type { Route, Song } from '../types';
+import { SongList } from '../components/SongList';
+import { useAuth } from '../state/AuthContext';
+import { usePlayerEngine } from '../state/PlayerContext';
+import { useRecentSearches } from '../state/useRecentSearches';
 
-interface SearchViewProps {
-  query: string;
-  onQueryChange: (query: string) => void;
-  onNavigate: (route: Route) => void;
-  onOpenSongMenu: (song: Song) => void;
+const TYPING_PAUSE_MS = 220;
+
+interface SearchState {
+  /** Text and attempt the result belongs to. */
+  key: string;
+  matches: Matches | null;
 }
 
-export function SearchView({
-  query,
-  onQueryChange,
-  onNavigate,
-  onOpenSongMenu,
-}: SearchViewProps) {
+/** Searches while typing, ignoring whatever is no longer wanted. */
+function useSearch(query: string) {
   const { session } = useAuth();
-  const { playQueue } = usePlayer();
-  const [results, setResults] = useState<SearchResult>({
-    artists: [],
-    albums: [],
-    songs: [],
-  });
-  const [loading, setLoading] = useState(Boolean(query.trim()));
-  const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<SearchState | null>(null);
+  const key = `${attempt}:${query}`;
 
   useEffect(() => {
-    const trimmed = query.trim();
-    setFailed(false);
-    if (!session || !trimmed) {
-      setResults({ artists: [], albums: [], songs: [] });
-      setLoading(false);
-      return;
-    }
-
+    if (!session || !query) return undefined;
     const controller = new AbortController();
-    setLoading(true);
     const timer = window.setTimeout(() => {
-      search(session, trimmed, controller.signal)
-        .then((res) => setResults(res))
+      search(session, query, controller.signal)
+        .then((matches) => setState({ key, matches }))
         .catch(() => {
-          if (controller.signal.aborted) return;
-          setResults({ artists: [], albums: [], songs: [] });
-          setFailed(true);
-        })
-        .finally(() => {
-          // An aborted search must not hide the spinner of the one replacing it
-          if (!controller.signal.aborted) setLoading(false);
+          if (!controller.signal.aborted) setState({ key, matches: null });
         });
-    }, 220);
-
+    }, TYPING_PAUSE_MS);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, session, attempt]);
+  }, [session, query, key]);
 
-  const hasResults =
-    results.artists.length > 0 ||
-    results.albums.length > 0 ||
-    results.songs.length > 0;
+  const isDone = state?.key === key;
+  return {
+    // The previous matches stay on screen while the new ones load
+    matches: query ? (state?.matches ?? null) : null,
+    isLoading: Boolean(query) && !isDone,
+    failed: isDone && state.matches === null,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
+function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="sticky top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-10 mb-5">
+      <div className="relative flex items-center">
+        <Search className="pointer-events-none absolute left-3.5 h-5 w-5 text-bg" />
+        <input
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label="Buscar en la colección"
+          placeholder="Artistas, álbumes o canciones"
+          autoCapitalize="none"
+          autoCorrect="off"
+          className="w-full rounded-xl bg-white py-3 pr-10 pl-11 text-base font-medium text-bg shadow-md placeholder:text-[#666] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            aria-label="Limpiar búsqueda"
+            className="absolute right-2.5 p-1.5 text-[#555] hover:text-bg"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RecentSearches({
+  recent,
+  onPick,
+  onForget,
+}: {
+  recent: string[];
+  onPick: (query: string) => void;
+  onForget: () => void;
+}) {
+  if (recent.length === 0) {
+    return (
+      <p className="py-12 text-center text-sm text-muted">
+        Busca cualquier pista, álbum o artista de tu colección.
+      </p>
+    );
+  }
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-lg font-bold">Búsquedas recientes</h2>
+        <button
+          type="button"
+          onClick={onForget}
+          className="text-xs font-semibold text-muted hover:text-white"
+        >
+          Borrar
+        </button>
+      </div>
+      {recent.map((query) => (
+        <button
+          key={query}
+          type="button"
+          onClick={() => onPick(query)}
+          className="flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-white/5"
+        >
+          <History className="h-5 w-5 shrink-0 text-muted" />
+          <span className="truncate text-[15px]">{query}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function Results({ matches }: { matches: Matches }) {
+  const { playQueue } = usePlayerEngine();
+  const { songs, albums, artists } = matches;
+  return (
+    <div className="space-y-6">
+      {songs.length > 0 && (
+        <section className="-mx-4">
+          <h2 className="px-4 text-lg font-bold">Canciones</h2>
+          <SongList songs={songs} onPlay={(index) => playQueue(songs, index)} />
+        </section>
+      )}
+      {albums.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-bold">Álbumes</h2>
+          <div className={GRID}>
+            {albums.map((album) => (
+              <AlbumCard key={album.id} album={album} />
+            ))}
+          </div>
+        </section>
+      )}
+      {artists.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-bold">Artistas</h2>
+          {artists.map((artist) => (
+            <ArtistRow key={artist.id} artist={artist} />
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+const isEmpty = ({ songs, albums, artists }: Matches) =>
+  songs.length + albums.length + artists.length === 0;
+
+interface SearchViewProps {
+  text: string;
+  onTextChange: (text: string) => void;
+}
+
+export function SearchView({ text, onTextChange }: SearchViewProps) {
+  const query = text.trim();
+  const { matches, isLoading, failed, retry } = useSearch(query);
+  const { recent, remember, forgetAll } = useRecentSearches();
 
   return (
-    <div className="px-4 pt-4 pb-8 max-w-4xl mx-auto">
-      <h1 className="text-2xl font-bold tracking-tight mb-4 pt-1">Buscar</h1>
-
-      <div className="sticky top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-10 mb-5">
-        <div className="relative flex items-center">
-          <Search className="w-5 h-5 text-[#0a0a0a] absolute left-3.5 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Artistas, álbumes o canciones"
-            autoCapitalize="none"
-            autoCorrect="off"
-            className="w-full rounded-xl bg-white text-[#0a0a0a] placeholder:text-[#666] pl-11 pr-10 py-3 text-[15px] font-medium focus:outline-none shadow-md"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => onQueryChange('')}
-              aria-label="Limpiar búsqueda"
-              className="absolute right-2.5 p-1.5 text-[#555] hover:text-[#0a0a0a]"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {loading && (
-        <div className="flex justify-center py-8 text-[#a7a7a7]">
-          <Loader2 className="w-6 h-6 animate-spin" />
+    <div className="mx-auto max-w-4xl px-4 pt-4 pb-8">
+      <h1 className="mb-4 pt-1 text-2xl font-bold tracking-tight">Buscar</h1>
+      <SearchBox value={text} onChange={onTextChange} />
+      {!query && <RecentSearches recent={recent} onPick={onTextChange} onForget={forgetAll} />}
+      {isLoading && (
+        <div className="flex justify-center py-8 text-muted">
+          <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       )}
-
-      {!query.trim() && (
-        <p className="text-sm text-[#8a8a8a] text-center py-12">
-          Busca cualquier pista, álbum o artista de tu colección.
-        </p>
+      {failed && <LoadError onRetry={retry} />}
+      {matches && !isLoading && isEmpty(matches) && (
+        <p className="py-12 text-center text-sm text-muted">Sin resultados para «{query}».</p>
       )}
-
-      {query.trim() && !loading && !failed && !hasResults && (
-        <p className="text-sm text-[#8a8a8a] text-center py-12">
-          Sin resultados para «{query.trim()}».
-        </p>
+      {matches && (
+        // Using a result is what makes a search worth remembering
+        <div onClickCapture={() => remember(query)}>
+          <Results matches={matches} />
+        </div>
       )}
-
-      {failed && !loading && <LoadError onRetry={() => setAttempt((n) => n + 1)} />}
-
-      <div className="space-y-6">
-        {results.songs.length > 0 && (
-          <section className="-mx-4">
-            <h2 className="text-lg font-bold px-4 mb-2">Canciones</h2>
-            <div>
-              {results.songs.map((song, idx) => (
-                <SongRow
-                  key={song.id}
-                  song={song}
-                  index={idx}
-                  onPlay={() => playQueue(results.songs, idx)}
-                  onOpenMenu={onOpenSongMenu}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {results.albums.length > 0 && (
-          <section>
-            <h2 className="text-lg font-bold mb-3">Álbumes</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-              {results.albums.map((album) => (
-                <button
-                  key={album.id}
-                  type="button"
-                  onClick={() => onNavigate({ view: 'album', id: album.id })}
-                  className="text-left"
-                >
-                  <CoverArt
-                    id={album.coverArt}
-                    alt={album.name}
-                    size={360}
-                    rounded="rounded-lg"
-                    className="w-full aspect-square"
-                  />
-                  <p className="text-sm font-semibold truncate mt-2">
-                    {album.name}
-                  </p>
-                  <p className="text-xs text-[#a7a7a7] truncate mt-0.5">
-                    {album.artist || 'Artista desconocido'}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {results.artists.length > 0 && (
-          <section>
-            <h2 className="text-lg font-bold mb-3">Artistas</h2>
-            <div className="space-y-2">
-              {results.artists.map((artist) => (
-                <button
-                  key={artist.id}
-                  type="button"
-                  onClick={() => onNavigate({ view: 'artist', id: artist.id })}
-                  className="w-full flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/5 active:bg-white/10 text-left"
-                >
-                  <CoverArt
-                    id={artist.coverArt}
-                    alt={artist.name}
-                    size={160}
-                    rounded="rounded-full"
-                    className="w-13 h-13 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-semibold truncate">
-                      {artist.name}
-                    </p>
-                    <p className="text-xs text-[#a7a7a7]">
-                      Artista
-                      {artist.albumCount ? ` • ${artist.albumCount} álbumes` : ''}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
     </div>
   );
 }

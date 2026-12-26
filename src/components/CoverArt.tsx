@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Disc3 } from 'lucide-react';
-import { coverArtUrl } from '../api/subsonic';
-import { useAuth } from '../context/AuthContext';
+import { coverArtUrl } from '../api/media';
+import { useAuth } from '../state/AuthContext';
 
 interface CoverArtProps {
   id?: string;
@@ -26,10 +26,10 @@ export function CoverArt({
   if (!src) {
     return (
       <div
-        className={`flex items-center justify-center bg-[#242424] text-[#6a6a6a] ${rounded} ${className}`}
+        className={`flex items-center justify-center bg-surface-active text-muted ${rounded} ${className}`}
         aria-label={alt}
       >
-        <Disc3 className="w-1/3 h-1/3 max-w-14 max-h-14 opacity-70" />
+        <Disc3 className="h-1/3 max-h-14 w-1/3 max-w-14 opacity-70" />
       </div>
     );
   }
@@ -41,7 +41,7 @@ export function CoverArt({
       loading="lazy"
       decoding="async"
       onError={() => setFailedId(id ?? null)}
-      className={`object-cover bg-[#1c1c1c] ${rounded} ${className}`}
+      className={`bg-surface-hover object-cover ${rounded} ${className}`}
     />
   );
 }
