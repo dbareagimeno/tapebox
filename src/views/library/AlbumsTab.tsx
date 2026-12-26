@@ -71,7 +71,7 @@ function Toolbar({ albums, filter, onChange }: ToolbarProps) {
           onChange={(e) => onChange({ genre: e.target.value || null })}
           className={SELECT}
         >
-          <option value="">Todos los géneros</option>
+          <option value="">Género</option>
           {genres.map((genre) => (
             <option key={genre}>{genre}</option>
           ))}
@@ -84,7 +84,7 @@ function Toolbar({ albums, filter, onChange }: ToolbarProps) {
           onChange={(e) => onChange({ decade: e.target.value ? Number(e.target.value) : null })}
           className={SELECT}
         >
-          <option value="">Todas las décadas</option>
+          <option value="">Década</option>
           {decades.map((decade) => (
             <option key={decade} value={decade}>
               {decade}–{decade + 9}

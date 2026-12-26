@@ -242,9 +242,7 @@ test.describe('Playback', () => {
       await dialog.getByRole('button', { name: 'Cola' }).click();
     }
 
-    const queueSheet = page
-      .locator('main ~ *')
-      .filter({ has: page.getByRole('heading', { name: 'Cola de reproducción' }) });
+    const queueSheet = page.getByRole('dialog', { name: 'Cola de reproducción' });
     await expect(queueSheet).toBeVisible();
     await expect(queueSheet.getByText('Alpha 2')).toBeVisible();
     await expect(queueSheet.getByText('Alpha 3')).toBeVisible();

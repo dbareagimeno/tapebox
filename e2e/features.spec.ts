@@ -139,8 +139,8 @@ test('continues on another device', async ({ page, login, browser }, info) => {
   await button(page, 'Reproducir álbum').click();
   const saved = page.waitForResponse(
     (res) =>
-      /savePlayQueueByIndex/.test(res.url()) &&
-      /currentIndex=1/.test(res.request().postData() ?? ''),
+      res.url().includes('savePlayQueueByIndex') &&
+      (res.request().postData() ?? '').includes('currentIndex=1'),
   );
   await button(page, /Gamma 2/).click();
   await saved;

@@ -40,7 +40,12 @@ export function QueueSheet() {
   );
 
   return (
-    <Sheet title="Cola de reproducción" onClose={() => closeOverlay('queue')} actions={actions}>
+    <Sheet
+      title="Cola de reproducción"
+      header={<h2 className="text-lg font-bold">Cola</h2>}
+      onClose={() => closeOverlay('queue')}
+      actions={actions}
+    >
       {currentSong && (
         <div className="mb-4">
           <p className={HEADING}>Sonando ahora</p>
