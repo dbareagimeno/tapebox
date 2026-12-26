@@ -4,27 +4,32 @@ A mobile-first, Spotify-inspired web frontend for [Navidrome](https://www.navidr
 
 ## Features
 
-- **Mobile-first UI** with bottom navigation, floating mini-player, full-screen Now Playing sheet, queue management, and a desktop sidebar layout.
+- **Mobile-first UI** with bottom navigation, floating mini-player, full-screen Now Playing sheet, and a desktop layout with volume and keyboard shortcuts.
 - **Reliable background playback** via a single persistent native `<audio>` element (no Web Audio API wrapper, no Service Worker intercepting Range requests).
 - **Lock-screen & Bluetooth controls** using the `MediaSession` API.
-- **Library & search**: home overview, debounced search, albums, artists, favorites, and playlists.
+- **Playlists**: create, rename, describe, share and reorder by dragging; add songs, whole albums or the queue, with a warning about duplicates.
+- **Queue** that can be reordered, saved as a playlist, and continued on another device.
+- **Library & search**: albums sorted and filtered by year, genre or date, artists, favorite songs and albums, and recent searches.
+- **Sleep timer**: after a while or at the end of the song.
+- **Data saver**: MP3 at 160 kbps instead of the original file, always or only on mobile data where the browser can tell. Needs `ffmpeg` on the server.
 - **Dual authentication**: supports optional reverse-proxy SSO (`GET /sso/session`) with automatic fallback to standard Navidrome password login (`POST /auth/login`).
 - **PWA-ready** manifest and icons for Home Screen installation.
 
 ## Development
 
 ```bash
-npm install
+npm ci
 VITE_NAVIDROME_URL=http://localhost:4533 npm run dev
 ```
 
 You can also place `VITE_NAVIDROME_URL` in a `.env.local` file (gitignored).
 
 ```bash
-npm test
+npm run check      # format, types, lint, layers, unused code, tests, build and size
+npm run test:e2e   # Chromium and WebKit against a real Navidrome
 ```
 
-covers queue logic, the player (network drops, repeat, logout), navigation and SSO detection.
+See [AGENTS.md](AGENTS.md) for the architecture and the rules behind it.
 
 ## Production build
 

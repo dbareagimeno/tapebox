@@ -1,25 +1,16 @@
-import { getAlbumList, getPlaylists } from '../api/subsonic';
+import type { ReactNode } from 'react';
+import { getAlbumList } from '../api/library';
+import { getPlaylists } from '../api/playlists';
+import { AlbumCard, PlaylistCard, SHELF } from '../components/Cards';
 import { CoverArt } from '../components/CoverArt';
 import { LoadError } from '../components/LoadStatus';
-import { useAuth } from '../context/AuthContext';
-import { useLoad } from '../hooks/useLoad';
-import type { Album, Playlist, Route, Session } from '../types';
-import { greetingByHour } from '../utils/format';
+import { greetingByHour } from '../domain/format';
+import type { Album, Session } from '../domain/types';
+import { useAuth } from '../state/AuthContext';
+import { useNavigation } from '../state/NavigationContext';
+import { useLoad } from '../state/useLoad';
 
-interface HomeViewProps {
-  onNavigate: (route: Route) => void;
-}
-
-interface HomeData {
-  newest: Album[];
-  recent: Album[];
-  frequent: Album[];
-  playlists: Playlist[];
-}
-
-const EMPTY: HomeData = { newest: [], recent: [], frequent: [], playlists: [] };
-
-async function loadHome(session: Session): Promise<HomeData> {
+async function loadHome(session: Session) {
   const [newest, recent, frequent, playlists] = await Promise.all([
     getAlbumList(session, 'newest', 20),
     getAlbumList(session, 'recent', 12),
@@ -29,168 +20,115 @@ async function loadHome(session: Session): Promise<HomeData> {
   return { newest, recent, frequent, playlists };
 }
 
-export function HomeView({ onNavigate }: HomeViewProps) {
+function Header() {
   const { session } = useAuth();
-  const { data, failed, reload } = useLoad('home', loadHome);
-  const { newest, recent, frequent, playlists } = data ?? EMPTY;
-
-  const quickAlbums = (recent.length > 0 ? recent : newest).slice(0, 6);
-
+  const { openOverlay } = useNavigation();
+  const name = session?.name ?? '';
   return (
-    <div className="px-4 pt-4 pb-8 space-y-7 max-w-6xl mx-auto">
-      <header className="flex items-center justify-between pt-1">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{greetingByHour()}</h1>
-          {session && (
-            <p className="text-xs text-[#a7a7a7] mt-0.5">{session.name}</p>
-          )}
-        </div>
-        <div className="w-8 h-8 rounded-full bg-[#1ed760] text-[#0a0a0a] font-bold text-sm flex items-center justify-center uppercase">
-          {(session?.name || session?.username || 'M').slice(0, 1)}
-        </div>
-      </header>
+    <header className="flex items-center justify-between pt-1">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {greetingByHour(new Date().getHours())}
+        </h1>
+        <p className="mt-0.5 text-xs text-muted">{name}</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => openOverlay('settings')}
+        aria-label="Ajustes"
+        className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-sm font-bold text-bg uppercase"
+      >
+        {name.slice(0, 1)}
+      </button>
+    </header>
+  );
+}
 
-      {failed ? (
-        <LoadError onRetry={reload} />
-      ) : !data ? (
-        <div className="grid grid-cols-2 gap-2.5">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-14 rounded-lg bg-white/5 animate-pulse" />
-          ))}
-        </div>
-      ) : (
-        <>
-          {/* Spotify-style quick access 2-col grid */}
-          {quickAlbums.length > 0 && (
-            <section className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {quickAlbums.map((album) => (
-                <button
-                  key={album.id}
-                  type="button"
-                  onClick={() => onNavigate({ view: 'album', id: album.id })}
-                  className="flex items-center gap-2.5 bg-[#1c1c1c] hover:bg-[#282828] active:bg-[#303030] rounded-lg overflow-hidden text-left transition-colors"
-                >
-                  <CoverArt
-                    id={album.coverArt}
-                    alt={album.name}
-                    size={160}
-                    rounded="rounded-none"
-                    className="w-14 h-14 shrink-0"
-                  />
-                  <span className="text-[13px] font-semibold leading-tight line-clamp-2 pr-2.5">
-                    {album.name}
-                  </span>
-                </button>
-              ))}
-            </section>
-          )}
+function Shelf({ title, children }: { title: string; children: ReactNode[] }) {
+  if (children.length === 0) return null;
+  return (
+    <section>
+      <h2 className="mb-3 text-xl font-bold tracking-tight">{title}</h2>
+      <div className={SHELF}>{children}</div>
+    </section>
+  );
+}
 
-          {/* Newest albums */}
-          {newest.length > 0 && (
-            <section>
-              <h2 className="text-xl font-bold tracking-tight mb-3">
-                Añadidos recientemente
-              </h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-4 lg:grid-cols-5">
-                {newest.map((album) => (
-                  <button
-                    key={album.id}
-                    type="button"
-                    onClick={() => onNavigate({ view: 'album', id: album.id })}
-                    className="w-36 shrink-0 md:w-auto text-left group"
-                  >
-                    <CoverArt
-                      id={album.coverArt}
-                      alt={album.name}
-                      size={400}
-                      rounded="rounded-lg"
-                      className="w-full aspect-square shadow-md shadow-black/40 group-hover:scale-[1.02] transition-transform"
-                    />
-                    <p className="text-[14px] font-semibold truncate mt-2">
-                      {album.name}
-                    </p>
-                    <p className="text-[12px] text-[#a7a7a7] truncate mt-0.5">
-                      {album.artist || 'Artista desconocido'}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+function QuickAccess({ albums }: { albums: Album[] }) {
+  const { navigate } = useNavigation();
+  return (
+    <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+      {albums.map((album) => (
+        <button
+          key={album.id}
+          type="button"
+          onClick={() => navigate({ view: 'album', id: album.id })}
+          className="flex items-center gap-2.5 overflow-hidden rounded-lg bg-surface-hover text-left transition-colors hover:bg-surface-active"
+        >
+          <CoverArt
+            id={album.coverArt}
+            alt=""
+            size={160}
+            rounded="rounded-none"
+            className="h-14 w-14 shrink-0"
+          />
+          <span className="line-clamp-2 pr-2.5 text-[13px] leading-tight font-semibold">
+            {album.name}
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
 
-          {/* Most played */}
-          {frequent.length > 0 && (
-            <section>
-              <h2 className="text-xl font-bold tracking-tight mb-3">
-                Más escuchados
-              </h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-4 lg:grid-cols-5">
-                {frequent.map((album) => (
-                  <button
-                    key={album.id}
-                    type="button"
-                    onClick={() => onNavigate({ view: 'album', id: album.id })}
-                    className="w-36 shrink-0 md:w-auto text-left group"
-                  >
-                    <CoverArt
-                      id={album.coverArt}
-                      alt={album.name}
-                      size={400}
-                      rounded="rounded-lg"
-                      className="w-full aspect-square shadow-md shadow-black/40 group-hover:scale-[1.02] transition-transform"
-                    />
-                    <p className="text-[14px] font-semibold truncate mt-2">
-                      {album.name}
-                    </p>
-                    <p className="text-[12px] text-[#a7a7a7] truncate mt-0.5">
-                      {album.artist || 'Artista desconocido'}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+function Shelves({ data }: { data: Awaited<ReturnType<typeof loadHome>> }) {
+  const { newest, recent, frequent, playlists } = data;
+  if (newest.length === 0) {
+    return (
+      <p className="py-12 text-center text-sm text-muted">
+        Tu colección está vacía. Añade música en Navidrome y recarga.
+      </p>
+    );
+  }
+  return (
+    <>
+      <QuickAccess albums={(recent.length > 0 ? recent : newest).slice(0, 6)} />
+      <Shelf title="Añadidos recientemente">
+        {newest.map((album) => (
+          <AlbumCard key={album.id} album={album} />
+        ))}
+      </Shelf>
+      <Shelf title="Más escuchados">
+        {frequent.map((album) => (
+          <AlbumCard key={album.id} album={album} />
+        ))}
+      </Shelf>
+      <Shelf title="Playlists">
+        {playlists.map((playlist) => (
+          <PlaylistCard key={playlist.id} playlist={playlist} />
+        ))}
+      </Shelf>
+    </>
+  );
+}
 
-          {/* Playlists */}
-          {playlists.length > 0 && (
-            <section>
-              <h2 className="text-xl font-bold tracking-tight mb-3">
-                Tus playlists
-              </h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-4 lg:grid-cols-5">
-                {playlists.map((pl) => (
-                  <button
-                    key={pl.id}
-                    type="button"
-                    onClick={() => onNavigate({ view: 'playlist', id: pl.id })}
-                    className="w-36 shrink-0 md:w-auto text-left group"
-                  >
-                    <CoverArt
-                      id={pl.coverArt}
-                      alt={pl.name}
-                      size={400}
-                      rounded="rounded-lg"
-                      className="w-full aspect-square shadow-md shadow-black/40"
-                    />
-                    <p className="text-[14px] font-semibold truncate mt-2">
-                      {pl.name}
-                    </p>
-                    <p className="text-[12px] text-[#a7a7a7] truncate mt-0.5">
-                      {pl.songCount} {pl.songCount === 1 ? 'pista' : 'pistas'}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+function Skeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-2.5">
+      {['a', 'b', 'c', 'd'].map((key) => (
+        <div key={key} className="h-14 animate-pulse rounded-lg bg-white/5" />
+      ))}
+    </div>
+  );
+}
 
-          {newest.length === 0 && (
-            <p className="text-sm text-[#a7a7a7] py-12 text-center">
-              Tu colección está vacía. Añade música en Navidrome y recarga.
-            </p>
-          )}
-        </>
-      )}
+export function HomeView() {
+  const { data, failed, reload } = useLoad('home', loadHome);
+  return (
+    <div className="mx-auto max-w-6xl space-y-7 px-4 pt-4 pb-8">
+      <Header />
+      {data && <Shelves data={data} />}
+      {!data && (failed ? <LoadError onRetry={reload} /> : <Skeleton />)}
     </div>
   );
 }

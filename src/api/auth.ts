@@ -1,4 +1,5 @@
-import type { Session } from '../types';
+import type { Session } from '../domain/types';
+import { readStored, removeStored, writeStored } from '../platform/storage';
 
 const STORAGE_KEY = 'tapebox.session';
 
@@ -10,10 +11,7 @@ interface NavidromeAuthPayload {
   isAdmin?: boolean;
 }
 
-function toSession(
-  data: NavidromeAuthPayload,
-  mode: 'sso' | 'password',
-): Session | null {
+function toSession(data: NavidromeAuthPayload, mode: 'sso' | 'password'): Session | null {
   if (!data.username || !data.subsonicSalt || !data.subsonicToken) return null;
   return {
     username: data.username,
@@ -26,33 +24,13 @@ function toSession(
 }
 
 export function loadSavedSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Session;
-    if (!parsed.username || !parsed.subsonicSalt || !parsed.subsonicToken) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function saveSession(session: Session): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  } catch {
-    // Ignore storage quota errors (e.g. private browsing)
-  }
+  const saved = readStored(STORAGE_KEY) as Partial<Session> | null;
+  if (!saved?.username || !saved.subsonicSalt || !saved.subsonicToken) return null;
+  return saved as Session;
 }
 
 export function clearSession(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  removeStored(STORAGE_KEY);
 }
 
 /**
@@ -72,10 +50,7 @@ export async function getSsoSession(): Promise<Session | null> {
   return toSession((await res.json()) as NavidromeAuthPayload, 'sso');
 }
 
-export async function loginWithPassword(
-  username: string,
-  password: string,
-): Promise<Session> {
+export async function loginWithPassword(username: string, password: string): Promise<Session> {
   const res = await fetch('/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -94,6 +69,6 @@ export async function loginWithPassword(
   if (!session) {
     throw new Error('El servidor no devolvió credenciales Subsonic válidas.');
   }
-  saveSession(session);
+  writeStored(STORAGE_KEY, session);
   return session;
 }
