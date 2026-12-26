@@ -11,6 +11,12 @@ interface Entry {
   depth: number;
 }
 
+/** They are about something that is only in memory, so going forward cannot reopen them. */
+const TRANSIENT: Overlay[] = ['menu', 'picker', 'edit'];
+
+/** Browsers do not say that there is nowhere to go back to: they just do nothing. */
+const LEAVE_TIMEOUT_MS = 500;
+
 const HOME: Entry = { route: { view: 'home' }, overlays: [], depth: 0 };
 
 function readEntry(state: unknown): Entry {
@@ -37,15 +43,25 @@ export function useRouter() {
   const entryRef = useRef(entry);
   // history.back() is asynchronous: ignore further steps until it lands
   const leavingRef = useRef(false);
+  const leaveTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const onPopState = (e: PopStateEvent) => {
       leavingRef.current = false;
-      entryRef.current = readEntry(e.state);
+      window.clearTimeout(leaveTimerRef.current);
+      const entry = readEntry(e.state);
+      const overlays = entry.overlays.filter((overlay) => !TRANSIENT.includes(overlay));
+      entryRef.current = { ...entry, overlays };
+      if (overlays.length < entry.overlays.length) {
+        window.history.replaceState({ tapebox: entryRef.current }, '');
+      }
       setEntry(entryRef.current);
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.clearTimeout(leaveTimerRef.current);
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
 
   const write = useCallback((next: Entry, replace: boolean) => {
@@ -54,11 +70,23 @@ export function useRouter() {
     setEntry(next);
   }, []);
 
-  const leave = useCallback((steps: number) => {
-    if (steps === 0 || leavingRef.current) return;
-    leavingRef.current = true;
-    window.history.go(-steps);
-  }, []);
+  const leave = useCallback(
+    (steps: number) => {
+      if (steps === 0 || leavingRef.current) return;
+      leavingRef.current = true;
+      leaveTimerRef.current = window.setTimeout(() => {
+        // The history was cut short: do by hand what going back would have done
+        leavingRef.current = false;
+        const { route, overlays } = entryRef.current;
+        write(
+          overlays.length > 0 ? { route, overlays: overlays.slice(0, -steps), depth: 0 } : HOME,
+          true,
+        );
+      }, LEAVE_TIMEOUT_MS);
+      window.history.go(-steps);
+    },
+    [write],
+  );
 
   const navigate = useCallback(
     (route: Route) => {

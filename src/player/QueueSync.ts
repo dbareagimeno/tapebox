@@ -4,6 +4,11 @@ import type { PlayerEngine } from './PlayerEngine';
 
 const SAVE_DELAY_MS = 1500;
 const SAVE_EVERY_MS = 30_000;
+/**
+ * Phones freeze the page once the music stops. What could not be saved by then
+ * must not overwrite, hours later, what was played elsewhere meanwhile.
+ */
+const STALE_AFTER_MS = 10_000;
 
 export interface QueueStorage {
   load: () => Promise<RemoteQueue | null>;
@@ -28,6 +33,7 @@ export class QueueSync {
   private touched = false;
   private dirty = false;
   private savedAt = 0;
+  private changedAt = 0;
   private timer: number | undefined;
   private dismissedKey: string | null = null;
   private stopped = true;
@@ -51,8 +57,8 @@ export class QueueSync {
       this.engine.progress.subscribe(() => this.handleProgress()),
     ];
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') this.flush();
-      else void this.check();
+      if (document.visibilityState === 'hidden') this.saveBeforeHiding();
+      else this.catchUp();
     };
     document.addEventListener('visibilitychange', onVisibility);
     void this.check();
@@ -67,6 +73,29 @@ export class QueueSync {
   dismiss(remote: RemoteQueue): void {
     this.dismissedKey = keyOf(remote);
     this.onOffer(null);
+  }
+
+  private saveBeforeHiding(): void {
+    if (this.touched && this.wasPlaying) this.markChanged();
+    if (!this.dropStale()) this.flush();
+  }
+
+  /** The user is back, perhaps after using another device. */
+  private catchUp(): void {
+    this.dropStale();
+    void this.check();
+  }
+
+  private markChanged(): void {
+    this.dirty = true;
+    this.changedAt = Date.now();
+  }
+
+  private dropStale(): boolean {
+    if (!this.dirty || Date.now() - this.changedAt < STALE_AFTER_MS) return false;
+    window.clearTimeout(this.timer);
+    this.dirty = false;
+    return true;
   }
 
   private async check(): Promise<void> {
@@ -97,16 +126,23 @@ export class QueueSync {
     this.lastQueue = queue;
     this.wasPlaying = isPlaying;
     this.touched = true;
-    this.dirty = true;
+    this.markChanged();
     this.onOffer(null);
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.flush(), SAVE_DELAY_MS);
+    if (document.visibilityState === 'hidden') {
+      this.flush(); // timers may never run
+      return;
+    }
+    this.timer = window.setTimeout(() => {
+      if (this.dropStale()) void this.check();
+      else this.flush();
+    }, SAVE_DELAY_MS);
   }
 
   private handleProgress(): void {
     if (!this.touched || !this.wasPlaying) return;
     if (Date.now() - this.savedAt < SAVE_EVERY_MS) return;
-    this.dirty = true;
+    this.markChanged();
     this.flush();
   }
 

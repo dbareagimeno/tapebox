@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { getPlaylist, replaceSongs, updateDetails } from '../api/playlists';
+import { getPlaylist, removeSongAt, replaceSongs, updateDetails } from '../api/playlists';
 import { getStarred, setStarred } from '../api/library';
 import type { Playlist, Session, Song } from '../domain/types';
 import { AuthProvider, useAuth } from './AuthContext';
@@ -14,6 +14,7 @@ import { SettingsProvider, useSettings } from './SettingsContext';
 import { useAlbumFilter } from './useAlbumFilter';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { invalidate, useLoad } from './useLoad';
+import { usePlaylistActions } from './usePlaylistActions';
 import { usePlaylistEditor } from './usePlaylistEditor';
 import { useRecentSearches } from './useRecentSearches';
 import { useRemoteQueue } from './useRemoteQueue';
@@ -44,7 +45,9 @@ vi.mock('../api/media', () => ({
   streamUrl: (_: Session, id: string) => `/stream/${id}`,
 }));
 vi.mock('../api/playlists', () => ({
+  deletePlaylist: vi.fn(async () => undefined),
   getPlaylist: vi.fn(),
+  removeSongAt: vi.fn(async () => undefined),
   replaceSongs: vi.fn(async () => undefined),
   updateDetails: vi.fn(async () => undefined),
 }));
@@ -119,6 +122,50 @@ describe('favorites', () => {
     vi.mocked(getStarred).mockRejectedValueOnce(new Error('offline'));
     await act(() => app().refreshFavorites());
     expect(app().isFavorite('song', '1')).toBe(true);
+  });
+});
+
+describe('favorites in a hurry', () => {
+  it('ignores an old answer after a tap, and understands two taps', async () => {
+    const favorites = await setup(useFavorites);
+    await waitFor(() => expect(favorites().isFavorite('song', '1')).toBe(true));
+    let answer!: (value: Awaited<ReturnType<typeof getStarred>>) => void;
+    vi.mocked(getStarred).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const refresh = favorites().refreshFavorites();
+    await act(() => favorites().toggleFavorite('song', '2'));
+    await act(async () => {
+      answer({ songs: [], albums: [], artists: [] });
+      await refresh;
+    });
+    expect(favorites().isFavorite('song', '2')).toBe(true);
+    vi.mocked(setStarred).mockClear();
+    await act(async () => {
+      const { toggleFavorite } = favorites();
+      await Promise.all([toggleFavorite('song', '3'), toggleFavorite('song', '3')]);
+    });
+    expect(vi.mocked(setStarred).mock.calls.map((call) => call[3])).toEqual([true, false]);
+    expect(favorites().isFavorite('song', '3')).toBe(false);
+  });
+});
+
+describe('removing songs from a playlist', () => {
+  it('removes the chosen ones, although the list on screen is old', async () => {
+    const shown = [song('a'), song('b'), song('c')];
+    const server = { songs: shown };
+    vi.mocked(getPlaylist).mockImplementation(async () => {
+      return { id: 'p', name: 'x', songCount: 3, duration: 300, entry: server.songs };
+    });
+    vi.mocked(removeSongAt).mockImplementation(async (_, __, index) => {
+      server.songs = server.songs.filter((___, i) => i !== index);
+    });
+    const app = await setup(() =>
+      usePlaylistActions({ id: 'p', name: 'x', songCount: 3, duration: 300, entry: shown }),
+    );
+    await act(async () => {
+      const { remove } = app();
+      await Promise.all([remove(0), remove(1), remove(0)]);
+    });
+    expect(server.songs.map(({ id }) => id)).toEqual(['c']);
   });
 });
 

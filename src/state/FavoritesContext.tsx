@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -26,12 +27,24 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const notify = useNotify();
   const [favorites, setFavorites] = useState(NONE);
+  /** Always up to date, for two quick taps in a row. */
+  const latest = useRef(NONE);
+  /** Changes when an answer that is on its way would be out of date. */
+  const version = useRef(0);
+
+  const commit = useCallback((next: ReadonlySet<string>) => {
+    version.current += 1;
+    latest.current = next;
+    setFavorites(next);
+  }, []);
 
   const refreshFavorites = useCallback(async () => {
     if (!session) return;
+    const asked = version.current;
     try {
       const { songs, albums } = await getStarred(session);
-      setFavorites(
+      if (version.current !== asked) return;
+      commit(
         new Set([
           ...songs.map((song) => keyOf('song', song.id)),
           ...albums.map((album) => keyOf('album', album.id)),
@@ -40,26 +53,25 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     } catch {
       // Not fatal: the hearts keep their last known state
     }
-  }, [session]);
+  }, [session, commit]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- it only sets state after loading
     void refreshFavorites();
-    return () => setFavorites(NONE);
-  }, [refreshFavorites]);
+    return () => commit(NONE);
+  }, [refreshFavorites, commit]);
 
   const toggleFavorite = useCallback(
     async (kind: Starrable, id: string) => {
       if (!session) return;
       const key = keyOf(kind, id);
-      const starred = !favorites.has(key);
-      const apply = (value: boolean) =>
-        setFavorites((previous) => {
-          const copy = new Set(previous);
-          if (value) copy.add(key);
-          else copy.delete(key);
-          return copy;
-        });
+      const starred = !latest.current.has(key);
+      const apply = (value: boolean) => {
+        const next = new Set(latest.current);
+        if (value) next.add(key);
+        else next.delete(key);
+        commit(next);
+      };
       apply(starred); // optimistic
       try {
         await setStarred(session, kind, id, starred);
@@ -68,7 +80,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         notify('No se pudo cambiar el favorito.');
       }
     },
-    [session, favorites, notify],
+    [session, commit, notify],
   );
 
   const value = useMemo(

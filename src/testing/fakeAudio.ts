@@ -7,6 +7,7 @@ export class FakeAudio extends EventTarget {
   volume = 1;
   paused = true;
   ended = false;
+  seeking = false;
   error: object | null = null;
   readyState = 4;
   duration = 100;

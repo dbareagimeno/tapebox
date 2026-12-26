@@ -11,7 +11,7 @@ import tseslint from 'typescript-eslint';
  */
 const NO_OTHER_AUDIO = [
   {
-    selector: "NewExpression[callee.name='Audio']",
+    selector: "NewExpression:matches([callee.name='Audio'], [callee.property.name='Audio'])",
     message: 'Background playback on iOS needs the single <audio> of PlayerContext.',
   },
   {
@@ -23,6 +23,10 @@ const NO_OTHER_AUDIO = [
     message: 'A service worker breaks the Range requests of the audio in Safari.',
   },
 ];
+const NO_CLOCK = {
+  selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+  message: 'The current time comes from outside the domain.',
+};
 const NO_AUDIO_ELEMENT = {
   selector: "JSXOpeningElement[name.name='audio']",
   message: 'There must be exactly one <audio>, in PlayerContext.',
@@ -39,6 +43,17 @@ const NO_STORAGE = ['localStorage', 'sessionStorage', 'indexedDB'].map((name) =>
 const NO_NETWORK = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) =>
   useLayer(name, 'the api layer'),
 );
+
+/** The same globals, written as window.x or globalThis.x. */
+const viaWindow = (rules) =>
+  ['window', 'globalThis', 'self'].flatMap((object) =>
+    rules.map(({ name, message }) => ({ object, property: name, message })),
+  );
+/** @param {{ name: string; message: string }[]} rules */
+const forbidGlobals = (...rules) => ({
+  'no-restricted-globals': ['error', ...rules],
+  'no-restricted-properties': ['error', ...viaWindow(rules)],
+});
 
 export default tseslint.config(
   { ignores: ['dist', 'coverage'] },
@@ -93,17 +108,17 @@ export default tseslint.config(
       'max-lines-per-function': ['error', { max: 110, skipBlankLines: true, skipComments: true }],
       'react-hooks/exhaustive-deps': 'error',
       'jsx-a11y/label-has-associated-control': ['error', { depth: 3 }],
-      'no-restricted-globals': ['error', ...NO_WEB_AUDIO, ...NO_STORAGE, ...NO_NETWORK],
+      ...forbidGlobals(...NO_WEB_AUDIO, ...NO_STORAGE, ...NO_NETWORK),
       'no-restricted-syntax': ['error', ...NO_OTHER_AUDIO, NO_AUDIO_ELEMENT],
     },
   },
   {
     files: ['src/api/**'],
-    rules: { 'no-restricted-globals': ['error', ...NO_WEB_AUDIO, ...NO_STORAGE] },
+    rules: forbidGlobals(...NO_WEB_AUDIO, ...NO_STORAGE),
   },
   {
     files: ['src/platform/**'],
-    rules: { 'no-restricted-globals': ['error', ...NO_WEB_AUDIO, ...NO_NETWORK] },
+    rules: forbidGlobals(...NO_WEB_AUDIO, ...NO_NETWORK),
   },
   {
     files: ['src/domain/**'],
@@ -112,13 +127,13 @@ export default tseslint.config(
       // Pure code: same input, same output. Time and browser come from outside.
       'no-restricted-globals': [
         'error',
-        'window',
-        'document',
-        'navigator',
-        'fetch',
-        'localStorage',
+        ...NO_WEB_AUDIO,
+        ...NO_STORAGE,
+        ...NO_NETWORK,
+        ...['window', 'document', 'navigator', 'globalThis', 'self'],
       ],
       'no-restricted-properties': ['error', { object: 'Date', property: 'now' }],
+      'no-restricted-syntax': ['error', ...NO_OTHER_AUDIO, NO_AUDIO_ELEMENT, NO_CLOCK],
     },
   },
   {
@@ -131,6 +146,7 @@ export default tseslint.config(
       'max-lines': 'off',
       'max-lines-per-function': 'off',
       'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/require-await': 'off',
       '@typescript-eslint/no-empty-function': 'off',

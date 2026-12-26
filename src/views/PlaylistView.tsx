@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from 'lucide-react';
-import { deletePlaylist, getPlaylist, removeSongAt } from '../api/playlists';
+import { getPlaylist } from '../api/playlists';
 import { DetailHeader } from '../components/DetailHeader';
 import { DetailStatus } from '../components/LoadStatus';
 import { SongList } from '../components/SongList';
@@ -8,39 +8,9 @@ import { canEdit } from '../domain/playlists';
 import type { Playlist } from '../domain/types';
 import { useAuth } from '../state/AuthContext';
 import { useNavigation } from '../state/NavigationContext';
-import { useNotify } from '../state/NoticeContext';
 import { usePlayerEngine } from '../state/PlayerContext';
-import { invalidate, useLoad } from '../state/useLoad';
-
-function usePlaylistActions(playlist: Playlist | undefined) {
-  const { session } = useAuth();
-  const { goBack } = useNavigation();
-  const notify = useNotify();
-
-  const remove = async (index: number) => {
-    if (!session || !playlist) return;
-    try {
-      await removeSongAt(session, playlist.id, index);
-    } catch {
-      notify('No se pudo quitar la canción.');
-    }
-    invalidate('playlist', 'home');
-  };
-
-  const deleteAll = async () => {
-    if (!session || !playlist) return;
-    if (!window.confirm(`¿Eliminar la playlist «${playlist.name}»?`)) return;
-    try {
-      await deletePlaylist(session, playlist.id);
-      notify('Playlist eliminada');
-      goBack();
-    } catch {
-      notify('No se pudo eliminar la playlist.');
-    }
-  };
-
-  return { remove, deleteAll };
-}
+import { useLoad } from '../state/useLoad';
+import { usePlaylistActions } from '../state/usePlaylistActions';
 
 function describe(playlist: Playlist, username: string): string {
   const isOwn = !playlist.owner || playlist.owner === username;

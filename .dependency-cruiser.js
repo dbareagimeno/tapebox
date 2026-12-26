@@ -35,7 +35,23 @@ export default {
       comment: 'These layers must work, and be tested, without React.',
       severity: 'error',
       from: { path: '^src/(domain|platform|api|player)/' },
-      to: { path: 'node_modules/(react|react-dom|lucide-react|@dnd-kit)/' },
+      to: { path: 'node_modules/(react|react-dom|lucide-react|@dnd-kit|@testing-library)/' },
+    },
+    {
+      name: 'core-without-ui',
+      comment: 'Not even their tests may need the interface. JSX would need React too.',
+      severity: 'error',
+      from: { path: '^src/(domain|platform|api|player)/' },
+      to: {
+        path: '^src/(state|components|views|app)/|^src/(domain|platform|api|player)/.*\\.tsx$',
+      },
+    },
+    {
+      name: 'known-folder-used',
+      comment: 'Every module belongs to a layer.',
+      severity: 'error',
+      from: {},
+      to: { path: `^src/(?!(${LAYERS.join('|')}|testing)/)` },
     },
     {
       name: 'known-folder',

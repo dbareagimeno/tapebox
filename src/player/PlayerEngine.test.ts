@@ -138,6 +138,42 @@ describe('data saver', () => {
     expect(engine.state.get().quality).toBe('original');
   });
 
+  it.each(BROWSERS)('keeps the position chosen while paused (%s)', (browser) => {
+    const { audio, engine } = setup('saver');
+    engine.playQueue(songs('a'));
+    audio.receiveUnfinished(browser);
+    engine.pause();
+    audio.currentTime = 10;
+    engine.seek(60);
+    expect(audio.currentTime).toBe(10);
+    engine.resume();
+    audio.receive();
+    expect(audio.currentTime).toBe(60);
+    expect(audio.loaded).toEqual(['saver/a', 'saver/a']);
+  });
+
+  it('does not start by itself if it was paused while loading', () => {
+    const { audio, engine } = setup('saver');
+    engine.playQueue(songs('a'), 0, 60);
+    engine.pause();
+    audio.duration = Infinity;
+    audio.fire('loadedmetadata');
+    expect(audio.paused).toBe(true);
+    expect(audio.loaded).toEqual(['saver/a']);
+    engine.resume();
+    audio.receive();
+    expect(audio.currentTime).toBe(60);
+  });
+
+  it.each(BROWSERS)('loads the finished file to repeat a song (%s)', (browser) => {
+    const { audio, engine } = setup('saver');
+    engine.playQueue(songs('a'));
+    audio.receiveUnfinished(browser);
+    audio.finish();
+    engine.resume();
+    expect(audio.loaded).toEqual(['saver/a', 'saver/a']);
+  });
+
   it('uses the original file if the server cannot transcode', () => {
     const { audio, engine } = setup('saver');
     engine.playQueue(songs('ab'));
@@ -150,6 +186,37 @@ describe('data saver', () => {
     audio.receive();
     engine.next();
     expect(audio.src).toBe('saver/b');
+  });
+});
+
+describe('events that arrive late', () => {
+  it('does not skip the song just chosen', () => {
+    const { audio, engine, current } = setup();
+    engine.playQueue(songs('abc'));
+    engine.jumpTo(1);
+    audio.readyState = 0;
+    audio.fire('ended');
+    audio.fire('error');
+    vi.advanceTimersByTime(20_000);
+    expect(current()).toBe('b');
+    expect(audio.loaded).toHaveLength(2);
+  });
+
+  it('does not show as playing what is paused', () => {
+    const { audio, engine } = setup();
+    engine.playQueue(songs('a'));
+    engine.pause();
+    audio.fire('play');
+    expect(engine.state.get().isPlaying).toBe(false);
+  });
+
+  it('does not wait for an event that Safari never sends when restarting', () => {
+    const { audio, engine } = setup();
+    engine.playQueue(songs('a'));
+    audio.receive();
+    engine.playQueue(songs('a'));
+    expect(audio.loaded).toHaveLength(1);
+    expect(engine.state.get()).toMatchObject({ isBuffering: false, isPlaying: true });
   });
 });
 
@@ -224,6 +291,22 @@ describe('queue', () => {
     expect(services.scrobble).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), false);
     engine.restorePosition(80);
     expect(engine.progress.get().currentTime).toBe(42);
+  });
+
+  it('can move or restart a song before playing it', () => {
+    setup().engine.playQueue(songs('ab'), 1);
+    const { audio, engine, current } = setup();
+    engine.restorePosition(42);
+    engine.seek(70);
+    expect(engine.progress.get().currentTime).toBe(70);
+    engine.prev();
+    expect(current()).toBe('b');
+    expect(engine.progress.get().currentTime).toBe(0);
+    engine.seek(500);
+    engine.seek(80);
+    engine.resume();
+    audio.receive();
+    expect(audio.currentTime).toBe(80);
   });
 
   it('does nothing without a session', () => {

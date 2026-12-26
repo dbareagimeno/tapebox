@@ -45,16 +45,19 @@ describe('dependencies between layers', () => {
     ['player-without-network', 'src/player/bad.ts', 'src/api/x.ts'],
     ['ui-without-platform', 'src/components/bad.ts', 'src/platform/x.ts'],
     ['core-without-react', 'src/player/bad.ts', 'node_modules/react/index.ts'],
+    ['core-without-ui', 'src/player/bad.test.ts', 'src/state/x.ts'],
+    ['core-without-ui', 'src/domain/bad.ts', 'src/domain/x.tsx'],
+    ['known-folder-used', 'src/domain/bad.ts', 'src/utils/x.ts'],
     ['known-folder', 'src/utils/bad.ts', 'src/domain/x.ts'],
     ['no-test-imports', 'src/domain/bad.ts', 'src/domain/x.test.ts'],
   ];
 
   it.each(VIOLATIONS)('%s rejects %s importing %s', async (rule, file, imported) => {
-    const cwd = path.join(project, rule);
+    const cwd = await mkdtemp(path.join(project, rule));
     for (const name of [file, imported]) {
       await mkdir(path.join(cwd, path.dirname(name)), { recursive: true });
     }
-    const relative = path.relative(path.dirname(file), imported).replace(/\.ts$/, '');
+    const relative = path.relative(path.dirname(file), imported).replace(/\.tsx?$/, '');
     const target = relative.startsWith('.') ? relative : `./${relative}`;
     await writeFile(path.join(cwd, imported), 'export const x = 1;\n');
     await writeFile(path.join(cwd, file), `export { x } from '${target}';\n`);
@@ -107,7 +110,25 @@ describe('code that is only allowed in one place', () => {
     expect(await brokenRules(file, code)).toEqual(['no-restricted-globals']);
   });
 
+  it.each([
+    ['requests through window', 'src/state/bad.ts', "void window.fetch('/rest/ping');"],
+    ['storage through globalThis', 'src/player/bad.ts', 'globalThis.localStorage.clear();'],
+    ['Web Audio through window', 'src/platform/bad.ts', 'new window.AudioContext();'],
+  ])('rejects %s', async (_, file, code) => {
+    expect(await brokenRules(file, code)).toEqual(['no-restricted-properties']);
+  });
+
+  it.each(['new WebSocket("ws://x");', 'sessionStorage.clear();', 'new AudioContext();'])(
+    'also rejects %s in the domain',
+    async (code) => {
+      expect(await brokenRules('src/domain/bad.ts', code)).toEqual(['no-restricted-globals']);
+    },
+  );
+
   it('rejects the clock in the domain', async () => {
+    expect(await brokenRules('src/domain/bad.ts', 'export const a = new Date();')).toEqual([
+      'no-restricted-syntax',
+    ]);
     expect(await brokenRules('src/domain/bad.ts', 'export const a = Date.now();')).toEqual([
       'no-restricted-properties',
     ]);

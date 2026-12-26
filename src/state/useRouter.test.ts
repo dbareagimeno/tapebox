@@ -77,3 +77,33 @@ it('keeps the view but not the sheets after a reload', () => {
   expect(reloaded().route).toEqual({ view: 'album', id: '1' });
   expect(reloaded().overlays).toEqual([]);
 });
+
+it('does not reopen by going forward a menu about something that may be gone', async () => {
+  const router = setup();
+  act(() => router().openOverlay('player'));
+  act(() => router().openOverlay('menu'));
+  act(() => router().closeOverlay('menu'));
+  await waitFor(() => expect(router().overlays).toEqual(['player']));
+  act(() => window.history.forward());
+  await waitFor(() => expect(JSON.stringify(window.history.state)).toContain('"depth":2'));
+  expect(router().overlays).toEqual(['player']);
+  act(() => router().openOverlay('menu'));
+  expect(router().overlays).toEqual(['player', 'menu']);
+});
+
+it('keeps working when the browser has forgotten the way back', () => {
+  vi.useFakeTimers();
+  const router = setup();
+  act(() => router().navigate({ view: 'album', id: '1' }));
+  act(() => router().openOverlay('queue'));
+  vi.spyOn(window.history, 'go').mockReturnValue();
+  act(() => router().closeOverlay('queue'));
+  act(() => void vi.advanceTimersByTime(500));
+  expect(router()).toMatchObject({ overlays: [], route: { view: 'album' } });
+  act(() => router().goBack());
+  expect(router().route).toEqual({ view: 'home' });
+  act(() => router().navigate({ view: 'search' }));
+  expect(router().route).toEqual({ view: 'search' });
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});

@@ -60,10 +60,6 @@ export class AudioTrack {
     return this.wantsPlay;
   }
 
-  get currentTime(): number {
-    return this.position;
-  }
-
   /** Listens to the element until the returned function is called. */
   attach(el: HTMLAudioElement): () => void {
     this.el = el;
@@ -78,6 +74,8 @@ export class AudioTrack {
       [
         'ended',
         () => {
+          // Late event of the previous song, when another one was chosen right then
+          if (el.readyState === 0 || el.seeking) return;
           this.listened = false;
           this.host.onEnded();
         },
@@ -120,6 +118,9 @@ export class AudioTrack {
       // A failed element never recovers through play() alone
       this.retryCount = 0;
       this.load(song, this.position, this.quality);
+    } else if (this.pendingSeek !== null && el.readyState > 0) {
+      // Moved while paused on a stream that could not seek
+      this.load(song, this.pendingSeek, this.quality);
     } else {
       this.playElement(el);
     }
@@ -140,9 +141,10 @@ export class AudioTrack {
     const target = Math.max(0, duration > 0 ? Math.min(time, duration) : time);
     if (el.readyState === 0) {
       this.pendingSeek = target;
-    } else if (this.wantsPlay && this.isBeingTranscoded(el)) {
-      // By now the server has probably finished
-      this.load(song, target, this.quality);
+    } else if (this.isBeingTranscoded(el)) {
+      // By now the server has probably finished. If paused, it is loaded on resume.
+      if (this.wantsPlay) this.load(song, target, this.quality);
+      else this.pendingSeek = target;
     } else {
       el.currentTime = target;
     }
@@ -184,7 +186,7 @@ export class AudioTrack {
       Boolean(el.src) &&
       !el.error &&
       this.song?.id === song.id &&
-      Number.isFinite(el.duration) &&
+      !this.isBeingTranscoded(el) &&
       this.quality === this.host.preferredQuality()
     );
   }
@@ -206,7 +208,9 @@ export class AudioTrack {
 
   private playElement(el: HTMLAudioElement): void {
     this.wantsPlay = true;
-    this.host.onStatus({ isBuffering: true });
+    // Already playing: Safari would not send the event that says it is ready
+    const isReady = !el.paused && el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    this.host.onStatus({ isBuffering: !isReady });
     el.play().catch((err: unknown) => {
       // AbortError is normal when skipping quickly; load failures arrive as `error` events
       if (!(err instanceof DOMException) || err.name !== 'NotAllowedError') return;
@@ -236,8 +240,9 @@ export class AudioTrack {
   }
 
   private handlePlay(el: HTMLAudioElement): void {
+    if (el.paused) return; // late event, it has been paused since
     // The system may resume on its own, e.g. after a call
-    if (!el.paused) this.wantsPlay = true;
+    this.wantsPlay = true;
     this.host.onStatus({ isPlaying: true, error: null });
   }
 
@@ -257,8 +262,9 @@ export class AudioTrack {
   private handleMetadata(el: HTMLAudioElement): void {
     const target = this.pendingSeek;
     if (target !== null && this.song && this.isBeingTranscoded(el)) {
-      // It cannot start halfway either: use the original file for this song
-      this.load(this.song, target, 'original');
+      // It cannot start halfway either: use the original file for this song,
+      // unless it was paused meanwhile
+      if (this.wantsPlay) this.load(this.song, target, 'original');
       return;
     }
     if (target !== null) el.currentTime = target;
@@ -282,7 +288,7 @@ export class AudioTrack {
 
   private handleError(el: HTMLAudioElement): void {
     const { song } = this;
-    if (!song || !el.src) return;
+    if (!song || !el.src || !el.error) return;
     const delay = RETRY_DELAYS_MS[this.retryCount];
     if (this.wantsPlay && delay !== undefined) {
       this.scheduleRetry(song, delay);

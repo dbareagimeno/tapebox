@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -148,4 +149,44 @@ it('does not erase the saved queue on logout', async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(t.server.saved?.songs).toHaveLength(2);
   expect(t.engine.currentSong).toBeNull();
+});
+
+it('saves right away what happens with the screen locked', async () => {
+  const t = await setup(null);
+  t.engine.playQueue(songs('ab'));
+  await vi.advanceTimersByTimeAsync(2000);
+  t.audio.playTo(20);
+  await showPage('hidden');
+  expect(t.server.saved?.position).toBe(20);
+  t.audio.playTo(25);
+  // The phone freezes the page once the music stops, so no timer runs
+  t.engine.pause();
+  expect(t.server.saved?.position).toBe(25);
+});
+
+it('does not overwrite another device with what could not be saved hours ago', async () => {
+  const t = await setup(null);
+  t.storage.save.mockRejectedValue(new Error('offline'));
+  t.engine.playQueue(songs('ab'));
+  t.engine.pause();
+  await vi.advanceTimersByTimeAsync(2000);
+  await showPage('hidden');
+  t.storage.save.mockClear();
+  t.server.saved = remote('xyz');
+  vi.setSystemTime(Date.now() + 3 * 3_600_000);
+  await showPage('visible');
+  await showPage('hidden');
+  expect(t.storage.save).not.toHaveBeenCalled();
+  expect(t.lastOffer()).toBe('xyz');
+});
+
+it('discards a save that was frozen halfway', async () => {
+  const t = await setup(null);
+  t.engine.playQueue(songs('ab'));
+  t.engine.pause();
+  t.server.saved = remote('xyz');
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(t.storage.save).not.toHaveBeenCalled();
+  expect(t.lastOffer()).toBe('xyz');
 });

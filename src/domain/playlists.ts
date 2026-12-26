@@ -1,3 +1,4 @@
+import { uniqueKeys } from './array';
 import type { Playlist, Song } from './types';
 
 export function canEdit(playlist: Playlist, username: string): boolean {
@@ -17,4 +18,10 @@ export function withoutDuplicates(candidates: Song[], existing: Song[]): Song[] 
 
 export function sameSongs(a: Song[], b: Song[]): boolean {
   return a.length === b.length && a.every((song, i) => song.id === b[i]?.id);
+}
+
+/** Where the song at `index` of `shown` is in `current`, which may have changed; -1 if gone. */
+export function locateSong(shown: Song[], index: number, current: Song[]): number {
+  const key = uniqueKeys(shown)[index];
+  return key === undefined ? -1 : uniqueKeys(current).indexOf(key);
 }

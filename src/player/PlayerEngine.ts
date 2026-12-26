@@ -146,6 +146,12 @@ export class PlayerEngine {
   };
 
   readonly seek = (time: number): void => {
+    const song = this.currentSong;
+    if (song && this.state.get().quality === null) {
+      // Nothing loaded yet: it will start there
+      this.restorePosition(Math.max(0, Math.min(time, song.duration)));
+      return;
+    }
     this.track.seek(time);
   };
 
@@ -156,7 +162,7 @@ export class PlayerEngine {
 
   readonly prev = (): void => {
     const position = previousPosition(this.queue, this.state.get().repeat);
-    if (position === null || this.track.currentTime > RESTART_AFTER_S) this.seek(0);
+    if (position === null || this.progress.get().currentTime > RESTART_AFTER_S) this.seek(0);
     else this.jumpTo(position);
   };
 
