@@ -39,6 +39,7 @@ function SongTitle({ song }: { song: Song }) {
       <div className="min-w-0 flex-1">
         <button
           type="button"
+          disabled={!albumId}
           onClick={() => albumId && navigate({ view: 'album', id: albumId })}
           className="block w-full truncate text-left text-[22px] leading-tight font-bold tracking-tight"
         >
@@ -46,6 +47,7 @@ function SongTitle({ song }: { song: Song }) {
         </button>
         <button
           type="button"
+          disabled={!artistId}
           onClick={() => artistId && navigate({ view: 'artist', id: artistId })}
           className="mt-1 block w-full truncate text-left text-[15px] text-muted"
         >

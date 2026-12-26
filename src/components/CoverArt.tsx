@@ -27,7 +27,7 @@ export function CoverArt({
     return (
       <div
         className={`flex items-center justify-center bg-surface-active text-muted ${rounded} ${className}`}
-        aria-label={alt}
+        {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}
       >
         <Disc3 className="h-1/3 max-h-14 w-1/3 max-w-14 opacity-70" />
       </div>

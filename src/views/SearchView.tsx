@@ -13,6 +13,7 @@ const TYPING_PAUSE_MS = 220;
 interface SearchState {
   /** Text and attempt the result belongs to. */
   key: string;
+  query: string;
   matches: Matches | null;
 }
 
@@ -28,9 +29,9 @@ function useSearch(query: string) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       search(session, query, controller.signal)
-        .then((matches) => setState({ key, matches }))
+        .then((matches) => setState({ key, query, matches }))
         .catch(() => {
-          if (!controller.signal.aborted) setState({ key, matches: null });
+          if (!controller.signal.aborted) setState({ key, query, matches: null });
         });
     }, TYPING_PAUSE_MS);
     return () => {
@@ -43,6 +44,7 @@ function useSearch(query: string) {
   return {
     // The previous matches stay on screen while the new ones load
     matches: query ? (state?.matches ?? null) : null,
+    matchedQuery: state?.query ?? '',
     isLoading: Boolean(query) && !isDone,
     failed: isDone && state.matches === null,
     retry: () => setAttempt((n) => n + 1),
@@ -165,7 +167,7 @@ interface SearchViewProps {
 
 export function SearchView({ text, onTextChange }: SearchViewProps) {
   const query = text.trim();
-  const { matches, isLoading, failed, retry } = useSearch(query);
+  const { matches, matchedQuery, isLoading, failed, retry } = useSearch(query);
   const { recent, remember, forgetAll } = useRecentSearches();
 
   return (
@@ -184,7 +186,7 @@ export function SearchView({ text, onTextChange }: SearchViewProps) {
       )}
       {matches && (
         // Using a result is what makes a search worth remembering
-        <div onClickCapture={() => remember(query)}>
+        <div onClickCapture={() => remember(matchedQuery)}>
           <Results matches={matches} />
         </div>
       )}

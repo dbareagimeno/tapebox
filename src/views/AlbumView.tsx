@@ -43,8 +43,9 @@ export function AlbumView({ id }: { id: string }) {
       >
         <button
           type="button"
+          disabled={!artistId}
           onClick={() => artistId && navigate({ view: 'artist', id: artistId })}
-          className="mt-1.5 inline-block text-sm font-semibold text-white/90 hover:underline"
+          className="mt-1.5 inline-block text-sm font-semibold text-white/90 enabled:hover:underline"
         >
           {album.artist ?? 'Artista desconocido'}
         </button>

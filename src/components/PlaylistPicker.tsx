@@ -135,6 +135,9 @@ export function PlaylistPicker({ songs }: { songs: Song[] }) {
         <>
           <NameForm placeholder="Nueva playlist" onSubmit={create} />
           {!playlists && <LoadStatus failed={failed} onRetry={reload} />}
+          {playlists?.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted">Aún no tienes playlists.</p>
+          )}
           <div className="mt-2">
             {playlists?.map((playlist) => (
               <button
