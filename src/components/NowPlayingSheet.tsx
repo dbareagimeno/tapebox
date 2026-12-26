@@ -13,29 +13,33 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
 import type { Route, Song } from '../types';
 import { formatTime } from '../utils/format';
 import { CoverArt } from './CoverArt';
 
 interface NowPlayingSheetProps {
+  open: boolean;
+  onClose: () => void;
+  onOpenQueue: () => void;
   onNavigate: (route: Route) => void;
   onOpenSongMenu: (song: Song) => void;
 }
 
-export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetProps) {
+export function NowPlayingSheet({
+  open,
+  onClose,
+  onOpenQueue,
+  onNavigate,
+  onOpenSongMenu,
+}: NowPlayingSheetProps) {
   const {
     currentSong,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     shuffle,
     repeat,
     error,
-    nowPlayingOpen,
-    setNowPlayingOpen,
-    setQueueOpen,
     togglePlay,
     next,
     prev,
@@ -45,10 +49,11 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
     isSongStarred,
     toggleStarSong,
   } = usePlayer();
+  const { currentTime, duration } = usePlaybackProgress();
 
   const touchStartY = useRef<number | null>(null);
 
-  if (!nowPlayingOpen || !currentSong) return null;
+  if (!open || !currentSong) return null;
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const starred = isSongStarred(currentSong);
@@ -60,7 +65,7 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
     if (touchStartY.current === null) return;
     const endY = e.changedTouches[0]?.clientY ?? touchStartY.current;
     if (endY - touchStartY.current > 90) {
-      setNowPlayingOpen(false);
+      onClose();
     }
     touchStartY.current = null;
   };
@@ -80,7 +85,7 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
       >
         <button
           type="button"
-          onClick={() => setNowPlayingOpen(false)}
+          onClick={onClose}
           aria-label="Cerrar reproductor"
           className="p-2 -ml-2 text-white/90 hover:text-white active:scale-90 transition"
         >
@@ -131,7 +136,6 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
                 type="button"
                 onClick={() => {
                   if (currentSong.albumId) {
-                    setNowPlayingOpen(false);
                     onNavigate({ view: 'album', id: currentSong.albumId });
                   }
                 }}
@@ -145,7 +149,6 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
                 type="button"
                 onClick={() => {
                   if (currentSong.artistId) {
-                    setNowPlayingOpen(false);
                     onNavigate({ view: 'artist', id: currentSong.artistId });
                   }
                 }}
@@ -271,7 +274,7 @@ export function NowPlayingSheet({ onNavigate, onOpenSongMenu }: NowPlayingSheetP
           <div className="flex items-center justify-end pt-1">
             <button
               type="button"
-              onClick={() => setQueueOpen(true)}
+              onClick={onOpenQueue}
               className="flex items-center gap-2 text-sm text-[#d4d4d4] hover:text-white px-3 py-2 rounded-full bg-white/10 active:scale-95 transition"
             >
               <ListMusic className="w-4 h-4" />

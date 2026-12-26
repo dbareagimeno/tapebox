@@ -3,6 +3,8 @@ import type { Album, Artist, Playlist, Session, Song } from '../types';
 const CLIENT_NAME = 'tapebox';
 const API_VERSION = '1.16.1';
 
+type Params = Record<string, string | number | boolean | string[] | undefined>;
+
 interface SubsonicEnvelope<T> {
   'subsonic-response': {
     status: 'ok' | 'failed';
@@ -21,7 +23,7 @@ export class SubsonicError extends Error {
 
 function buildParams(
   session: Session,
-  extra: Record<string, string | number | boolean | undefined> = {},
+  extra: Params = {},
 ): URLSearchParams {
   const params = new URLSearchParams({
     u: session.username,
@@ -32,9 +34,8 @@ function buildParams(
     f: 'json',
   });
   for (const [k, v] of Object.entries(extra)) {
-    if (v !== undefined && v !== null) {
-      params.set(k, String(v));
-    }
+    if (Array.isArray(v)) v.forEach((item) => params.append(k, item));
+    else if (v !== undefined) params.set(k, String(v));
   }
   return params;
 }
@@ -42,7 +43,7 @@ function buildParams(
 function buildUrl(
   session: Session,
   endpoint: string,
-  extra: Record<string, string | number | boolean | undefined> = {},
+  extra: Params = {},
 ): string {
   const params = buildParams(session, extra);
   return `/rest/${endpoint}.view?${params.toString()}`;
@@ -51,7 +52,7 @@ function buildUrl(
 async function request<T>(
   session: Session,
   endpoint: string,
-  extra: Record<string, string | number | boolean | undefined> = {},
+  extra: Params = {},
   signal?: AbortSignal,
 ): Promise<T> {
   const url = buildUrl(session, endpoint, extra);
@@ -109,6 +110,17 @@ export async function getAlbumList(
     { type, size, offset },
   );
   return res.albumList2?.album ?? [];
+}
+
+const ALBUM_PAGE_SIZE = 500; // server-side maximum of getAlbumList2
+
+export async function getAllAlbums(session: Session): Promise<Album[]> {
+  const all: Album[] = [];
+  for (;;) {
+    const page = await getAlbumList(session, 'alphabeticalByName', ALBUM_PAGE_SIZE, all.length);
+    all.push(...page);
+    if (page.length < ALBUM_PAGE_SIZE) return all;
+  }
 }
 
 export async function getAlbum(session: Session, id: string): Promise<Album> {
@@ -205,18 +217,11 @@ export async function createPlaylist(
   name: string,
   songIds: string[] = [],
 ): Promise<Playlist> {
-  const params = buildParams(session, { name });
-  for (const id of songIds) params.append('songId', id);
-  const res = await fetch(`/rest/createPlaylist.view?${params.toString()}`, {
-    credentials: 'same-origin',
+  const res = await request<{ playlist: Playlist }>(session, 'createPlaylist', {
+    name,
+    songId: songIds,
   });
-  if (!res.ok) throw new SubsonicError(`Error HTTP ${res.status} al crear playlist`);
-  const json = (await res.json()) as SubsonicEnvelope<{ playlist: Playlist }>;
-  const body = json['subsonic-response'];
-  if (!body || body.status !== 'ok') {
-    throw new SubsonicError(body?.error?.message || 'No se pudo crear la playlist');
-  }
-  return body.playlist;
+  return res.playlist;
 }
 
 export async function addSongToPlaylist(

@@ -5,24 +5,9 @@ const STORAGE_KEY = 'tapebox.session';
 interface NavidromeAuthPayload {
   username?: string;
   name?: string;
-  token?: string;
   subsonicSalt?: string;
   subsonicToken?: string;
   isAdmin?: boolean;
-}
-
-declare global {
-  interface Window {
-    __APP_CONFIG__?: {
-      username?: string;
-      name?: string;
-      token?: string;
-      subsonicSalt?: string;
-      subsonicToken?: string;
-      isAdmin?: boolean;
-      [key: string]: unknown;
-    };
-  }
 }
 
 function toSession(
@@ -33,7 +18,6 @@ function toSession(
   return {
     username: data.username,
     name: data.name || data.username,
-    token: data.token,
     subsonicSalt: data.subsonicSalt,
     subsonicToken: data.subsonicToken,
     isAdmin: Boolean(data.isAdmin),
@@ -71,30 +55,21 @@ export function clearSession(): void {
   }
 }
 
-export async function trySsoSession(): Promise<Session | null> {
-  // 1. Check reverse-proxy SSO session endpoint when available
-  try {
-    const res = await fetch('/sso/session', {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    });
-    if (res.ok) {
-      const data = (await res.json()) as NavidromeAuthPayload;
-      const session = toSession(data, 'sso');
-      if (session) return session;
-    }
-  } catch {
-    // Not running behind an SSO proxy or offline
-  }
-
-  // 2. Fallback: injected window.__APP_CONFIG__ if served through Navidrome
-  if (window.__APP_CONFIG__) {
-    const session = toSession(window.__APP_CONFIG__, 'sso');
-    if (session) return session;
-  }
-
-  return null;
+/**
+ * Asks an optional reverse proxy for a ready-made session.
+ * Returns null when there is no SSO in front (404, or HTML from a redirect or
+ * SPA fallback) and throws when the server cannot be reached, so the caller
+ * does not ask SSO users for a password they do not have.
+ */
+export async function getSsoSession(): Promise<Session | null> {
+  const res = await fetch('/sso/session', {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (res.status >= 500) throw new Error(`SSO no disponible (HTTP ${res.status}).`);
+  if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return null;
+  return toSession((await res.json()) as NavidromeAuthPayload, 'sso');
 }
 
 export async function loginWithPassword(

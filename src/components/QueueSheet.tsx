@@ -2,18 +2,17 @@ import { Trash2, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { CoverArt } from './CoverArt';
 
-export function QueueSheet() {
-  const {
-    queue,
-    currentIndex,
-    queueOpen,
-    setQueueOpen,
-    jumpToQueueIndex,
-    removeFromQueue,
-    clearQueue,
-  } = usePlayer();
+interface QueueSheetProps {
+  open: boolean;
+  onClose: () => void;
+  /** Emptying the queue leaves the full player without content too. */
+  onCleared: () => void;
+}
 
-  if (!queueOpen) return null;
+export function QueueSheet({ open, onClose, onCleared }: QueueSheetProps) {
+  const { queue, currentIndex, jumpToQueueIndex, removeFromQueue, clearQueue } = usePlayer();
+
+  if (!open) return null;
 
   const current = currentIndex >= 0 ? queue[currentIndex] : null;
   const upcoming = queue.slice(currentIndex + 1);
@@ -21,7 +20,7 @@ export function QueueSheet() {
   return (
     <div
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/70 backdrop-blur-[2px]"
-      onClick={() => setQueueOpen(false)}
+      onClick={onClose}
     >
       <div
         className="w-full max-w-lg bg-[#161616] rounded-t-2xl md:rounded-2xl max-h-[82dvh] flex flex-col safe-bottom shadow-2xl"
@@ -33,7 +32,10 @@ export function QueueSheet() {
             {queue.length > 0 && (
               <button
                 type="button"
-                onClick={clearQueue}
+                onClick={() => {
+                  clearQueue();
+                  onCleared();
+                }}
                 className="text-xs font-semibold text-[#a7a7a7] hover:text-white px-2.5 py-1.5 rounded-full bg-white/10"
               >
                 Vaciar
@@ -41,7 +43,7 @@ export function QueueSheet() {
             )}
             <button
               type="button"
-              onClick={() => setQueueOpen(false)}
+              onClick={onClose}
               aria-label="Cerrar cola"
               className="p-1.5 text-[#a7a7a7] hover:text-white"
             >

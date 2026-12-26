@@ -19,9 +19,9 @@ export function CoverArt({
   rounded = 'rounded-md',
 }: CoverArtProps) {
   const { session } = useAuth();
-  const [failed, setFailed] = useState(false);
+  const [failedId, setFailedId] = useState<string | null>(null);
 
-  const src = session && id && !failed ? coverArtUrl(session, id, size) : undefined;
+  const src = session && id && failedId !== id ? coverArtUrl(session, id, size) : undefined;
 
   if (!src) {
     return (
@@ -40,7 +40,7 @@ export function CoverArt({
       alt={alt}
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setFailedId(id ?? null)}
       className={`object-cover bg-[#1c1c1c] ${rounded} ${className}`}
     />
   );

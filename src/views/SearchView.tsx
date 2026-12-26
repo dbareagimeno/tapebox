@@ -2,29 +2,39 @@ import { useEffect, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import { search, type SearchResult } from '../api/subsonic';
 import { CoverArt } from '../components/CoverArt';
+import { LoadError } from '../components/LoadStatus';
 import { SongRow } from '../components/SongRow';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Route, Song } from '../types';
 
 interface SearchViewProps {
+  query: string;
+  onQueryChange: (query: string) => void;
   onNavigate: (route: Route) => void;
   onOpenSongMenu: (song: Song) => void;
 }
 
-export function SearchView({ onNavigate, onOpenSongMenu }: SearchViewProps) {
+export function SearchView({
+  query,
+  onQueryChange,
+  onNavigate,
+  onOpenSongMenu,
+}: SearchViewProps) {
   const { session } = useAuth();
   const { playQueue } = usePlayer();
-  const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult>({
     artists: [],
     albums: [],
     songs: [],
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(query.trim()));
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const trimmed = query.trim();
+    setFailed(false);
     if (!session || !trimmed) {
       setResults({ artists: [], albums: [], songs: [] });
       setLoading(false);
@@ -37,16 +47,21 @@ export function SearchView({ onNavigate, onOpenSongMenu }: SearchViewProps) {
       search(session, trimmed, controller.signal)
         .then((res) => setResults(res))
         .catch(() => {
-          // ignore aborts
+          if (controller.signal.aborted) return;
+          setResults({ artists: [], albums: [], songs: [] });
+          setFailed(true);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          // An aborted search must not hide the spinner of the one replacing it
+          if (!controller.signal.aborted) setLoading(false);
+        });
     }, 220);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, session]);
+  }, [query, session, attempt]);
 
   const hasResults =
     results.artists.length > 0 ||
@@ -57,13 +72,13 @@ export function SearchView({ onNavigate, onOpenSongMenu }: SearchViewProps) {
     <div className="px-4 pt-4 pb-8 max-w-4xl mx-auto">
       <h1 className="text-2xl font-bold tracking-tight mb-4 pt-1">Buscar</h1>
 
-      <div className="sticky top-2 z-10 mb-5">
+      <div className="sticky top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-10 mb-5">
         <div className="relative flex items-center">
           <Search className="w-5 h-5 text-[#0a0a0a] absolute left-3.5 pointer-events-none" />
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => onQueryChange(e.target.value)}
             placeholder="Artistas, álbumes o canciones"
             autoCapitalize="none"
             autoCorrect="off"
@@ -72,7 +87,7 @@ export function SearchView({ onNavigate, onOpenSongMenu }: SearchViewProps) {
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => onQueryChange('')}
               aria-label="Limpiar búsqueda"
               className="absolute right-2.5 p-1.5 text-[#555] hover:text-[#0a0a0a]"
             >
@@ -94,11 +109,13 @@ export function SearchView({ onNavigate, onOpenSongMenu }: SearchViewProps) {
         </p>
       )}
 
-      {query.trim() && !loading && !hasResults && (
+      {query.trim() && !loading && !failed && !hasResults && (
         <p className="text-sm text-[#8a8a8a] text-center py-12">
           Sin resultados para «{query.trim()}».
         </p>
       )}
+
+      {failed && !loading && <LoadError onRetry={() => setAttempt((n) => n + 1)} />}
 
       <div className="space-y-6">
         {results.songs.length > 0 && (

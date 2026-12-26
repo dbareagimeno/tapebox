@@ -10,7 +10,7 @@ import {
   clearSession,
   loadSavedSession,
   loginWithPassword,
-  trySsoSession,
+  getSsoSession,
 } from '../api/auth';
 import { ping } from '../api/subsonic';
 import type { Session } from '../types';
@@ -18,49 +18,50 @@ import type { Session } from '../types';
 interface AuthContextValue {
   session: Session | null;
   loading: boolean;
+  /** The server did not answer, so we cannot tell how to sign in. */
+  unreachable: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+async function resolveSession(): Promise<{ session: Session | null; unreachable: boolean }> {
+  // 1. Prefer reverse-proxy SSO session when present
+  let unreachable = false;
+  try {
+    const sso = await getSsoSession();
+    if (sso) return { session: sso, unreachable: false };
+  } catch {
+    unreachable = true;
+  }
+
+  // 2. Otherwise check saved password login
+  const saved = loadSavedSession();
+  if (!saved) return { session: null, unreachable };
+  try {
+    if (await ping(saved)) return { session: saved, unreachable: false };
+    clearSession();
+    return { session: null, unreachable: false };
+  } catch {
+    // Offline / temporary failure: keep saved session so user isn't kicked out
+    return { session: saved, unreachable: false };
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
 
   useEffect(() => {
     let active = true;
-    (async () => {
-      // 1. Prefer reverse-proxy SSO session when present
-      const sso = await trySsoSession();
-      if (sso) {
-        if (active) {
-          setSession(sso);
-          setLoading(false);
-        }
-        return;
-      }
-
-      // 2. Otherwise check saved password login
-      const saved = loadSavedSession();
-      if (saved) {
-        try {
-          const ok = await ping(saved);
-          if (active) {
-            if (ok) {
-              setSession(saved);
-            } else {
-              clearSession();
-            }
-          }
-        } catch {
-          // Offline / temporary failure: keep saved session so user isn't kicked out
-          if (active) setSession(saved);
-        }
-      }
-
-      if (active) setLoading(false);
-    })();
+    void resolveSession().then((result) => {
+      if (!active) return;
+      setSession(result.session);
+      setUnreachable(result.unreachable);
+      setLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -77,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, login, logout }}>
+    <AuthContext.Provider value={{ session, loading, unreachable, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

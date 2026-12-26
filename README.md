@@ -20,6 +20,12 @@ VITE_NAVIDROME_URL=http://localhost:4533 npm run dev
 
 You can also place `VITE_NAVIDROME_URL` in a `.env.local` file (gitignored).
 
+```bash
+npm test
+```
+
+covers queue logic, the player (network drops, repeat, logout), navigation and SSO detection.
+
 ## Production build
 
 ```bash
@@ -42,7 +48,7 @@ If your reverse proxy handles authentication externally (e.g. OIDC / forward-aut
 }
 ```
 
-When `GET /sso/session` is unavailable or returns non-JSON, Tapebox automatically falls back to the classic `POST /auth/login` form.
+When `GET /sso/session` returns 404 or non-JSON, Tapebox falls back to the classic `POST /auth/login` form. On a network error or a 5xx it offers to retry instead, so SSO users are never asked for a password they do not have.
 
 ## License
 

@@ -24,7 +24,7 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-dvh bg-gradient-to-b from-[#1a2e22] via-[#0e0e0e] to-[#0a0a0a] flex flex-col items-center justify-center px-6 py-10 safe-top safe-bottom">
+    <div className="min-h-dvh bg-gradient-to-b from-[#1a2e22] via-[#0e0e0e] to-[#0a0a0a] flex flex-col items-center justify-center px-6 pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8">
           <div className="w-16 h-16 rounded-full bg-[#1ed760] flex items-center justify-center shadow-lg shadow-[#1ed760]/20 mb-4">

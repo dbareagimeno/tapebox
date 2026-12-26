@@ -10,17 +10,20 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
 import { formatTime } from '../utils/format';
 import { CoverArt } from './CoverArt';
 
-export function MiniPlayer() {
+interface MiniPlayerProps {
+  onOpenPlayer: () => void;
+  onOpenQueue: () => void;
+}
+
+export function MiniPlayer({ onOpenPlayer, onOpenQueue }: MiniPlayerProps) {
   const {
     currentSong,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     shuffle,
     repeat,
     togglePlay,
@@ -29,11 +32,10 @@ export function MiniPlayer() {
     seek,
     toggleShuffle,
     cycleRepeat,
-    setNowPlayingOpen,
-    setQueueOpen,
     isSongStarred,
     toggleStarSong,
   } = usePlayer();
+  const { currentTime, duration } = usePlaybackProgress();
 
   if (!currentSong) return null;
 
@@ -50,7 +52,7 @@ export function MiniPlayer() {
         <div className="flex items-center gap-3 px-2.5 py-2">
           <button
             type="button"
-            onClick={() => setNowPlayingOpen(true)}
+            onClick={onOpenPlayer}
             className="flex items-center gap-3 flex-1 min-w-0 text-left"
           >
             <CoverArt
@@ -109,7 +111,7 @@ export function MiniPlayer() {
       <div className="hidden md:flex fixed bottom-0 left-0 right-0 z-30 h-20 bg-[#0d0d0d]/95 backdrop-blur-md border-t border-white/10 px-4 items-center justify-between gap-4">
         <button
           type="button"
-          onClick={() => setNowPlayingOpen(true)}
+          onClick={onOpenPlayer}
           className="flex items-center gap-3 w-72 min-w-0 text-left hover:opacity-90 transition"
         >
           <CoverArt
@@ -189,6 +191,7 @@ export function MiniPlayer() {
               step={0.5}
               value={Math.min(currentTime, duration || 1)}
               onChange={(e) => seek(Number(e.target.value))}
+              aria-label="Progreso de reproducción"
               className="seek-slider flex-1"
               style={{
                 background: `linear-gradient(to right, #ffffff ${pct}%, rgba(255,255,255,0.2) ${pct}%)`,
@@ -211,7 +214,7 @@ export function MiniPlayer() {
           </button>
           <button
             type="button"
-            onClick={() => setQueueOpen(true)}
+            onClick={onOpenQueue}
             aria-label="Cola de reproducción"
             className="p-2 text-[#a7a7a7] hover:text-white transition"
           >

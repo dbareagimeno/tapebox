@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Disc3,
   Heart,
@@ -18,13 +18,41 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Playlist, Route, Song } from '../types';
+import { useLoad } from '../hooks/useLoad';
 import { CoverArt } from './CoverArt';
+import { LoadStatus } from './LoadStatus';
 
 interface SongActionSheetProps {
   song: Song | null;
   onClose: () => void;
   onNavigate: (route: Route) => void;
   onRemoveFromPlaylist?: () => void;
+}
+
+function PlaylistOptions({ onPick }: { onPick: (playlist: Playlist) => void }) {
+  const { data: playlists, failed, reload } = useLoad('playlists', getPlaylists);
+  if (!playlists) return <LoadStatus failed={failed} onRetry={reload} />;
+
+  return (
+    <div className="divide-y divide-white/5 mt-2">
+      {playlists.map((pl) => (
+        <button
+          key={pl.id}
+          type="button"
+          onClick={() => onPick(pl)}
+          className="w-full flex items-center justify-between px-2 py-3 hover:bg-white/10 rounded-lg text-left"
+        >
+          <span className="text-[15px] truncate">{pl.name}</span>
+          <span className="text-xs text-[#a7a7a7] shrink-0 ml-2">{pl.songCount} pistas</span>
+        </button>
+      ))}
+      {playlists.length === 0 && (
+        <p className="text-sm text-[#888] py-4 text-center">
+          Aún no hay playlists. Crea una arriba.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function SongActionSheet({
@@ -36,20 +64,17 @@ export function SongActionSheet({
   const { session } = useAuth();
   const { addToQueue, playNext, isSongStarred, toggleStarSong } = usePlayer();
   const [pickingPlaylist, setPickingPlaylist] = useState(false);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const closeTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setPickingPlaylist(false);
     setStatusMsg(null);
     setNewPlaylistName('');
+    // A pending auto-close must not close the menu of another song
+    return () => window.clearTimeout(closeTimerRef.current);
   }, [song]);
-
-  useEffect(() => {
-    if (!pickingPlaylist || !session) return;
-    void getPlaylists(session).then(setPlaylists).catch(() => {});
-  }, [pickingPlaylist, session]);
 
   if (!song) return null;
 
@@ -60,7 +85,7 @@ export function SongActionSheet({
     try {
       await addSongToPlaylist(session, playlistId, song.id);
       setStatusMsg(`Añadida a «${name}»`);
-      window.setTimeout(onClose, 700);
+      closeTimerRef.current = window.setTimeout(onClose, 700);
     } catch {
       setStatusMsg('No se pudo añadir a la playlist.');
     }
@@ -71,7 +96,7 @@ export function SongActionSheet({
     try {
       const pl = await createPlaylist(session, newPlaylistName.trim(), [song.id]);
       setStatusMsg(`Creada «${pl.name}»`);
-      window.setTimeout(onClose, 700);
+      closeTimerRef.current = window.setTimeout(onClose, 700);
     } catch {
       setStatusMsg('No se pudo crear la playlist.');
     }
@@ -83,7 +108,7 @@ export function SongActionSheet({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#1c1c1c] rounded-t-2xl md:rounded-2xl p-4 pb-6 safe-bottom shadow-2xl max-h-[85dvh] overflow-y-auto"
+        className="w-full max-w-md bg-[#1c1c1c] rounded-t-2xl md:rounded-2xl p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shadow-2xl max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-4 md:hidden" />
@@ -227,26 +252,7 @@ export function SongActionSheet({
                 Crear
               </button>
             </div>
-            <div className="divide-y divide-white/5 mt-2">
-              {playlists.map((pl) => (
-                <button
-                  key={pl.id}
-                  type="button"
-                  onClick={() => void handleAddToPlaylist(pl.id, pl.name)}
-                  className="w-full flex items-center justify-between px-2 py-3 hover:bg-white/10 rounded-lg text-left"
-                >
-                  <span className="text-[15px] truncate">{pl.name}</span>
-                  <span className="text-xs text-[#a7a7a7] shrink-0 ml-2">
-                    {pl.songCount} pistas
-                  </span>
-                </button>
-              ))}
-              {playlists.length === 0 && (
-                <p className="text-sm text-[#888] py-4 text-center">
-                  Aún no hay playlists. Crea una arriba.
-                </p>
-              )}
-            </div>
+            <PlaylistOptions onPick={(pl) => void handleAddToPlaylist(pl.id, pl.name)} />
           </div>
         )}
       </div>

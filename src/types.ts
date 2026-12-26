@@ -1,7 +1,6 @@
 export interface Session {
   username: string;
   name: string;
-  token?: string;
   subsonicSalt: string;
   subsonicToken: string;
   isAdmin: boolean;

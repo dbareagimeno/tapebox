@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { getArtist } from '../api/subsonic';
 import { CoverArt } from '../components/CoverArt';
-import { useAuth } from '../context/AuthContext';
-import type { Artist, Route } from '../types';
+import { DetailStatus } from '../components/LoadStatus';
+import { useLoad } from '../hooks/useLoad';
+import type { Route } from '../types';
 
 interface ArtistViewProps {
   id: string;
@@ -12,40 +12,9 @@ interface ArtistViewProps {
 }
 
 export function ArtistView({ id, onBack, onNavigate }: ArtistViewProps) {
-  const { session } = useAuth();
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data: artist, failed, reload } = useLoad(`artist:${id}`, (s) => getArtist(s, id));
 
-  useEffect(() => {
-    if (!session) return;
-    let active = true;
-    setLoading(true);
-    getArtist(session, id)
-      .then((a) => {
-        if (active) setArtist(a);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [session, id]);
-
-  if (loading) {
-    return (
-      <div className="px-4 pt-4">
-        <button type="button" onClick={onBack} aria-label="Volver" className="p-2 -ml-2">
-          <ArrowLeft className="w-6 h-6" />
-        </button>
-        <div className="h-44 rounded-xl bg-white/5 animate-pulse mt-4" />
-      </div>
-    );
-  }
-
-  if (!artist) {
-    return <p className="px-4 pt-6 text-center text-[#a7a7a7]">No se encontró el artista.</p>;
-  }
+  if (!artist) return <DetailStatus failed={failed} onRetry={reload} onBack={onBack} />;
 
   const albums = artist.album ?? [];
 

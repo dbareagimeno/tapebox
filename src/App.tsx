@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BottomNav, DesktopSidebar } from './components/BottomNav';
+import { LoadError } from './components/LoadStatus';
 import { LoginView } from './components/LoginView';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NowPlayingSheet } from './components/NowPlayingSheet';
@@ -8,7 +9,8 @@ import { QueueSheet } from './components/QueueSheet';
 import { SongActionSheet } from './components/SongActionSheet';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
-import type { Route, Song } from './types';
+import { useRouter } from './hooks/useRouter';
+import type { Song } from './types';
 import { AlbumView } from './views/AlbumView';
 import { ArtistView } from './views/ArtistView';
 import { HomeView } from './views/HomeView';
@@ -17,43 +19,42 @@ import { PlaylistView } from './views/PlaylistView';
 import { SearchView } from './views/SearchView';
 
 function Shell() {
-  const { session, loading } = useAuth();
+  const { session, loading, unreachable } = useAuth();
   const { currentSong } = usePlayer();
-  const [history, setHistory] = useState<Route[]>([{ view: 'home' }]);
-  const [menuState, setMenuState] = useState<{
-    song: Song;
-    onRemove?: () => void;
-  } | null>(null);
+  const {
+    route,
+    overlays,
+    navigate,
+    goBack,
+    openOverlay,
+    closeOverlay,
+    closeAllOverlays,
+  } = useRouter();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [menu, setMenu] = useState<{ song: Song; onRemove?: () => void } | null>(null);
 
-  const route = history[history.length - 1];
-
-  const navigate = useCallback((next: Route) => {
-    setHistory((prev) => {
-      if (next.view === 'home' || next.view === 'search' || next.view === 'library') {
-        return [next];
-      }
-      const last = prev[prev.length - 1];
-      if (
-        last.view === next.view &&
-        'id' in last &&
-        'id' in next &&
-        last.id === next.id
-      ) {
-        return prev;
-      }
-      return [...prev, next];
-    });
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  const goBack = useCallback(() => {
-    setHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : [{ view: 'home' }]));
-  }, []);
+  const openMenu = useCallback(
+    (song: Song, onRemove?: () => void) => {
+      setMenu({ song, onRemove });
+      openOverlay('menu');
+    },
+    [openOverlay],
+  );
+  const closeMenu = useCallback(() => closeOverlay('menu'), [closeOverlay]);
 
   if (loading) {
     return (
       <div className="min-h-dvh bg-[#0a0a0a] flex items-center justify-center text-[#1ed760]">
         <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+
+  if (!session && unreachable) {
+    // A full reload also lets an auth proxy ask for its own login again
+    return (
+      <div className="min-h-dvh bg-[#0a0a0a] flex items-center justify-center px-6">
+        <LoadError onRetry={() => window.location.reload()} />
       </div>
     );
   }
@@ -74,15 +75,17 @@ function Shell() {
         {route.view === 'home' && <HomeView onNavigate={navigate} />}
         {route.view === 'search' && (
           <SearchView
+            query={searchQuery}
+            onQueryChange={setSearchQuery}
             onNavigate={navigate}
-            onOpenSongMenu={(song) => setMenuState({ song })}
+            onOpenSongMenu={openMenu}
           />
         )}
         {route.view === 'library' && (
           <LibraryView
-            initialTab={route.tab}
+            tab={route.tab}
             onNavigate={navigate}
-            onOpenSongMenu={(song) => setMenuState({ song })}
+            onOpenSongMenu={openMenu}
           />
         )}
         {route.view === 'album' && (
@@ -90,7 +93,7 @@ function Shell() {
             id={route.id}
             onBack={goBack}
             onNavigate={navigate}
-            onOpenSongMenu={(song) => setMenuState({ song })}
+            onOpenSongMenu={openMenu}
           />
         )}
         {route.view === 'artist' && (
@@ -100,24 +103,34 @@ function Shell() {
           <PlaylistView
             id={route.id}
             onBack={goBack}
-            onOpenSongMenu={(song, onRemove) => setMenuState({ song, onRemove })}
+            onOpenSongMenu={openMenu}
           />
         )}
       </main>
 
-      <MiniPlayer />
+      <MiniPlayer
+        onOpenPlayer={() => openOverlay('player')}
+        onOpenQueue={() => openOverlay('queue')}
+      />
       <BottomNav route={route} onNavigate={navigate} />
 
       <NowPlayingSheet
+        open={overlays.includes('player')}
+        onClose={() => closeOverlay('player')}
+        onOpenQueue={() => openOverlay('queue')}
         onNavigate={navigate}
-        onOpenSongMenu={(song) => setMenuState({ song })}
+        onOpenSongMenu={openMenu}
       />
-      <QueueSheet />
+      <QueueSheet
+        open={overlays.includes('queue')}
+        onClose={() => closeOverlay('queue')}
+        onCleared={closeAllOverlays}
+      />
       <SongActionSheet
-        song={menuState?.song ?? null}
-        onClose={() => setMenuState(null)}
+        song={overlays.includes('menu') ? (menu?.song ?? null) : null}
+        onClose={closeMenu}
         onNavigate={navigate}
-        onRemoveFromPlaylist={menuState?.onRemove}
+        onRemoveFromPlaylist={menu?.onRemove}
       />
     </div>
   );

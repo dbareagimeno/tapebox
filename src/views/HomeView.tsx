@@ -1,51 +1,38 @@
-import { useEffect, useState } from 'react';
 import { getAlbumList, getPlaylists } from '../api/subsonic';
 import { CoverArt } from '../components/CoverArt';
+import { LoadError } from '../components/LoadStatus';
 import { useAuth } from '../context/AuthContext';
-import type { Album, Playlist, Route } from '../types';
+import { useLoad } from '../hooks/useLoad';
+import type { Album, Playlist, Route, Session } from '../types';
 import { greetingByHour } from '../utils/format';
 
 interface HomeViewProps {
   onNavigate: (route: Route) => void;
 }
 
+interface HomeData {
+  newest: Album[];
+  recent: Album[];
+  frequent: Album[];
+  playlists: Playlist[];
+}
+
+const EMPTY: HomeData = { newest: [], recent: [], frequent: [], playlists: [] };
+
+async function loadHome(session: Session): Promise<HomeData> {
+  const [newest, recent, frequent, playlists] = await Promise.all([
+    getAlbumList(session, 'newest', 20),
+    getAlbumList(session, 'recent', 12),
+    getAlbumList(session, 'frequent', 12),
+    getPlaylists(session),
+  ]);
+  return { newest, recent, frequent, playlists };
+}
+
 export function HomeView({ onNavigate }: HomeViewProps) {
   const { session } = useAuth();
-  const [newest, setNewest] = useState<Album[]>([]);
-  const [recent, setRecent] = useState<Album[]>([]);
-  const [frequent, setFrequent] = useState<Album[]>([]);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!session) return;
-    let active = true;
-    setLoading(true);
-    setError(null);
-    Promise.all([
-      getAlbumList(session, 'newest', 20),
-      getAlbumList(session, 'recent', 12),
-      getAlbumList(session, 'frequent', 12),
-      getPlaylists(session),
-    ])
-      .then(([n, r, f, p]) => {
-        if (!active) return;
-        setNewest(n);
-        setRecent(r);
-        setFrequent(f);
-        setPlaylists(p);
-      })
-      .catch(() => {
-        if (active) setError('No se pudo cargar la biblioteca.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [session]);
+  const { data, failed, reload } = useLoad('home', loadHome);
+  const { newest, recent, frequent, playlists } = data ?? EMPTY;
 
   const quickAlbums = (recent.length > 0 ? recent : newest).slice(0, 6);
 
@@ -63,13 +50,9 @@ export function HomeView({ onNavigate }: HomeViewProps) {
         </div>
       </header>
 
-      {error && (
-        <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">
-          {error}
-        </p>
-      )}
-
-      {loading ? (
+      {failed ? (
+        <LoadError onRetry={reload} />
+      ) : !data ? (
         <div className="grid grid-cols-2 gap-2.5">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-14 rounded-lg bg-white/5 animate-pulse" />
@@ -201,7 +184,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             </section>
           )}
 
-          {newest.length === 0 && !error && (
+          {newest.length === 0 && (
             <p className="text-sm text-[#a7a7a7] py-12 text-center">
               Tu colección está vacía. Añade música en Navidrome y recarga.
             </p>
