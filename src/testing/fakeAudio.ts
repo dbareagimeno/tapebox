@@ -79,8 +79,8 @@ export class FakeAudio extends EventTarget {
     this.fire('ended');
   }
 
-  fail(): void {
-    Object.assign(this, { error: { code: 2 }, paused: true });
+  fail(code = 2): void {
+    Object.assign(this, { error: { code }, paused: true });
     this.fire('error');
     this.fire('pause');
   }

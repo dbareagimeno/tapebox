@@ -2,10 +2,18 @@ import type { StreamQuality } from '../domain/quality';
 import type { Song } from '../domain/types';
 
 const RETRY_DELAYS_MS = [1200, 4000, 10_000];
+/**
+ * Wait before falling back from an original file to MP3. Some mobile browsers
+ * (notably Android Chrome on certain FLACs) stall in the decoder without firing
+ * `error`.
+ */
+const STALL_FALLBACK_MS = 5000;
 /** Seconds that must play after a retry before the retry allowance is restored. */
 const RECOVERED_AFTER_S = 5;
 /** A song counts as listened after half of it or four minutes, whatever comes first. */
 const LISTENED_MAX_S = 240;
+/** MediaError codes that mean the browser cannot decode the stream, not a network drop. */
+const DECODE_ERROR_CODES = new Set([3, 4]);
 
 export interface TrackStatus {
   isPlaying: boolean;
@@ -51,6 +59,7 @@ export class AudioTrack {
   private retryCount = 0;
   private retryPosition = 0;
   private retryTimer: number | undefined;
+  private fallbackTimer: number | undefined;
 
   constructor(host: TrackHost) {
     this.host = host;
@@ -67,7 +76,7 @@ export class AudioTrack {
       ['play', () => this.handlePlay(el)],
       ['pause', () => this.handlePause(el)],
       ['waiting', () => this.host.onStatus({ isBuffering: true })],
-      ['canplay', () => this.host.onStatus({ isBuffering: false })],
+      ['canplay', () => this.handleCanPlay()],
       ['playing', () => this.handlePlaying()],
       ['loadedmetadata', () => this.handleMetadata(el)],
       ['timeupdate', () => this.handleTimeUpdate(el)],
@@ -84,6 +93,8 @@ export class AudioTrack {
     ];
     for (const [name, listener] of listeners) el.addEventListener(name, listener);
     return () => {
+      this.cancelRetry();
+      this.cancelFallback();
       for (const [name, listener] of listeners) el.removeEventListener(name, listener);
       this.el = null;
     };
@@ -97,6 +108,7 @@ export class AudioTrack {
     this.listened = false;
     if (startAt === 0 && this.canRewind(el, song)) {
       this.cancelRetry();
+      this.cancelFallback();
       this.pendingSeek = null;
       this.setPosition(0, song.duration);
       this.host.onStatus({ error: null });
@@ -129,6 +141,7 @@ export class AudioTrack {
 
   pause(): void {
     this.cancelRetry();
+    this.cancelFallback();
     this.wantsPlay = false;
     this.el?.pause();
     this.host.onStatus({ isPlaying: false, isBuffering: false });
@@ -158,6 +171,7 @@ export class AudioTrack {
   /** Releases the current source. */
   unload(): void {
     this.cancelRetry();
+    this.cancelFallback();
     this.wantsPlay = false;
     this.pendingSeek = null;
     this.song = null;
@@ -196,6 +210,7 @@ export class AudioTrack {
     const url = this.host.sourceUrl(song, quality);
     if (!el || url === null) return;
     this.cancelRetry();
+    this.cancelFallback();
     this.song = song;
     this.quality = quality;
     this.pendingSeek = startAt > 0 ? startAt : null;
@@ -204,6 +219,9 @@ export class AudioTrack {
     el.src = url;
     el.load();
     this.playElement(el);
+    if (quality === 'original' && el.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      this.scheduleFallback(song);
+    }
   }
 
   private playElement(el: HTMLAudioElement): void {
@@ -214,6 +232,7 @@ export class AudioTrack {
     el.play().catch((err: unknown) => {
       // AbortError is normal when skipping quickly; load failures arrive as `error` events
       if (!(err instanceof DOMException) || err.name !== 'NotAllowedError') return;
+      this.cancelFallback();
       this.wantsPlay = false;
       this.host.onStatus({
         isPlaying: false,
@@ -231,6 +250,22 @@ export class AudioTrack {
   private cancelRetry(): void {
     window.clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+  }
+
+  private cancelFallback(): void {
+    window.clearTimeout(this.fallbackTimer);
+    this.fallbackTimer = undefined;
+  }
+
+  private scheduleFallback(song: Song): void {
+    this.fallbackTimer = window.setTimeout(() => {
+      this.fallbackTimer = undefined;
+      this.load(song, this.position, 'saver');
+    }, STALL_FALLBACK_MS);
+  }
+
+  private alternateQuality(): StreamQuality {
+    return this.quality === 'saver' ? 'original' : 'saver';
   }
 
   private durationOf(el: HTMLAudioElement): number {
@@ -251,11 +286,18 @@ export class AudioTrack {
     // A late event must not cancel a play() that has already been requested, and
     // the pause Chrome emits after a load failure must not cancel the retry.
     if (!el.paused || el.error) return;
+    this.cancelFallback();
     if (!el.ended) this.wantsPlay = false;
     this.host.onStatus({ isPlaying: false, isBuffering: false });
   }
 
+  private handleCanPlay(): void {
+    this.cancelFallback();
+    this.host.onStatus({ isBuffering: false });
+  }
+
   private handlePlaying(): void {
+    this.cancelFallback();
     this.host.onStatus({ isBuffering: false, isPlaying: true });
   }
 
@@ -289,6 +331,12 @@ export class AudioTrack {
   private handleError(el: HTMLAudioElement): void {
     const { song } = this;
     if (!song || !el.src || !el.error) return;
+    this.cancelFallback();
+    if (this.wantsPlay && this.retryCount === 0 && DECODE_ERROR_CODES.has(el.error.code)) {
+      this.retryCount = 1;
+      this.load(song, this.position, this.alternateQuality());
+      return;
+    }
     const delay = RETRY_DELAYS_MS[this.retryCount];
     if (this.wantsPlay && delay !== undefined) {
       this.scheduleRetry(song, delay);

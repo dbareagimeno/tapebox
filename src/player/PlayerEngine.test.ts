@@ -187,6 +187,44 @@ describe('data saver', () => {
     engine.next();
     expect(audio.src).toBe('saver/b');
   });
+
+  it('falls back to MP3 immediately when the browser cannot decode the original file', () => {
+    const { audio, engine } = setup('original');
+    engine.playQueue(songs('ab'));
+    audio.fail(3);
+    expect(audio.src).toBe('saver/a');
+    expect(engine.state.get().quality).toBe('saver');
+    audio.receive();
+    engine.next();
+    expect(audio.src).toBe('original/b');
+  });
+
+  it('falls back to MP3 when an original file stalls without firing an error', () => {
+    const { audio, engine } = setup('original');
+    audio.readyState = 0;
+    engine.playQueue(songs('ab'));
+    vi.advanceTimersByTime(5000);
+    expect(audio.src).toBe('saver/a');
+    expect(engine.state.get().quality).toBe('saver');
+    audio.readyState = 4;
+    audio.receive();
+    engine.next();
+    expect(audio.src).toBe('original/b');
+  });
+
+  it('does not fall back to MP3 if playback becomes ready or is paused in time', () => {
+    const { audio, engine } = setup('original');
+    audio.readyState = 0;
+    engine.playQueue(songs('ab'));
+    audio.fire('canplay');
+    vi.advanceTimersByTime(10_000);
+    expect(audio.src).toBe('original/a');
+
+    engine.next();
+    engine.pause();
+    vi.advanceTimersByTime(10_000);
+    expect(audio.src).toBe('original/b');
+  });
 });
 
 describe('events that arrive late', () => {
