@@ -91,6 +91,29 @@ it('does not reopen by going forward a menu about something that may be gone', a
   expect(router().overlays).toEqual(['player', 'menu']);
 });
 
+it('goes back to where each view was', async () => {
+  const scrolledTo = vi.spyOn(window, 'scrollTo').mockReturnValue();
+  const at = (y: number) =>
+    Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+  const router = setup();
+  act(() => router().navigate({ view: 'library', tab: 'albums' }));
+  at(640);
+  act(() => router().navigate({ view: 'album', id: '1' }));
+  expect(scrolledTo).toHaveBeenLastCalledWith({ top: 0 });
+  at(0);
+  act(() => router().openOverlay('player'));
+  act(() => window.history.back());
+  await waitFor(() => expect(router().overlays).toEqual([]));
+  expect(scrolledTo).toHaveBeenLastCalledWith({ top: 0 });
+  act(() => router().goBack());
+  await waitFor(() => expect(router().route.view).toBe('library'));
+  expect(scrolledTo).toHaveBeenLastCalledWith({ top: 640 });
+  expect(router().isReturn).toBe(true);
+  act(() => router().navigate({ view: 'search' }));
+  expect(router().isReturn).toBe(false);
+  expect(window.history.scrollRestoration).toBe('manual');
+});
+
 it('keeps working when the browser has forgotten the way back', () => {
   vi.useFakeTimers();
   const router = setup();

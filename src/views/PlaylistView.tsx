@@ -54,7 +54,7 @@ export function PlaylistView({ id }: { id: string }) {
   const { goBack } = useNavigation();
   const { playQueue } = usePlayerEngine();
   const { data: playlist, failed, reload } = useLoad(`playlist:${id}`, (s) => getPlaylist(s, id));
-  const { remove, deleteAll } = usePlaylistActions(playlist);
+  const { remove, removeMany, deleteAll } = usePlaylistActions(playlist);
 
   if (!playlist) return <DetailStatus failed={failed} onRetry={reload} onBack={goBack} />;
 
@@ -68,9 +68,7 @@ export function PlaylistView({ id }: { id: string }) {
         title={playlist.name}
         songs={songs}
         playLabel="Reproducir playlist"
-        actions={
-          isEditable && <EditButtons playlist={playlist} onDelete={() => void deleteAll()} />
-        }
+        actions={isEditable && <EditButtons playlist={playlist} onDelete={deleteAll} />}
       >
         {playlist.comment && <p className="mt-1.5 text-sm text-white/80">{playlist.comment}</p>}
         <p className="mt-1.5 text-xs text-muted">{describe(playlist, username)}</p>
@@ -84,7 +82,10 @@ export function PlaylistView({ id }: { id: string }) {
       <SongList
         songs={songs}
         onPlay={(index) => playQueue(songs, index)}
-        {...(isEditable && { onRemove: (index: number) => void remove(index) })}
+        {...(isEditable && {
+          onRemove: (index: number) => void remove(index),
+          onRemoveMany: (indexes: number[]) => void removeMany(indexes),
+        })}
       />
       {songs.length === 0 && (
         <p className="py-12 text-center text-sm text-muted">

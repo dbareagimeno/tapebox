@@ -1,4 +1,5 @@
-import type { Album } from './types';
+import { matchesText } from './text';
+import type { Album, Song } from './types';
 
 export type AlbumSort = 'name' | 'artist' | 'year' | 'added';
 
@@ -70,6 +71,25 @@ export function filterAlbums(albums: Album[], filter: AlbumFilter): Album[] {
       }
       return direction * compareValues(x, y) || byName;
     });
+}
+
+/** Albums whose name or artist contains the text. */
+export function searchAlbums(albums: Album[], text: string): Album[] {
+  return albums.filter((album) => matchesText(text, album.name, album.artist));
+}
+
+export const hasFilters = (filter: AlbumFilter): boolean =>
+  filter.genre !== null || filter.decade !== null;
+
+/** The disc that starts at each position; empty if there is only one. */
+export function discStarts(songs: Song[]): Map<number, number> {
+  const starts = new Map<number, number>();
+  const discs = songs.map((song) => song.discNumber ?? 1);
+  if (new Set(discs).size < 2) return starts;
+  discs.forEach((disc, index) => {
+    if (disc !== discs[index - 1]) starts.set(index, disc);
+  });
+  return starts;
 }
 
 /** Discards saved values that no longer exist, so the list never looks empty for no reason. */

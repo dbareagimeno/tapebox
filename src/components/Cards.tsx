@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react';
-import { MoreVertical } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MoreVertical, Play } from 'lucide-react';
+import { getAlbum } from '../api/library';
+import { getPlaylist } from '../api/playlists';
 import { albumsLabel, songsLabel } from '../domain/format';
-import type { Album, Artist, Playlist } from '../domain/types';
+import type { Album, Artist, Playlist, Session, Song } from '../domain/types';
 import { useAuth } from '../state/AuthContext';
 import { useNavigation } from '../state/NavigationContext';
+import { usePlayerEngine } from '../state/PlayerContext';
+import { useLoad } from '../state/useLoad';
 import { CoverArt } from './CoverArt';
 
 export const GRID = 'grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5';
@@ -11,36 +15,86 @@ export const GRID = 'grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:g
 export const SHELF =
   'no-scrollbar -mx-4 flex gap-3.5 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-4 md:px-0 lg:grid-cols-5 [&>*]:w-36 [&>*]:shrink-0 md:[&>*]:w-auto';
 
-function Card({
-  coverArt,
-  title,
-  subtitle,
-  onClick,
-  action,
-}: {
+/** What an album or a playlist has, as the server sends it. */
+interface WithSongs {
+  song?: Song[];
+  entry?: Song[];
+}
+
+interface Playable {
+  /** Same as the view that shows it, so either one loads it for the other. */
+  key: string;
+  load: (session: Session) => Promise<WithSongs>;
+  label: string;
+}
+
+/** Long enough to tell a card that is looked at from one the mouse passes over. */
+const HOVER_MS = 120;
+
+/** Whether the mouse or the keyboard has rested on something, for good. */
+function useAttention() {
+  const [hasAttention, setHasAttention] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const stop = () => window.clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  const start = () => {
+    stop();
+    timer.current = window.setTimeout(() => setHasAttention(true), HOVER_MS);
+  };
+  return { hasAttention, handlers: { onMouseEnter: start, onMouseLeave: stop, onFocus: start } };
+}
+
+/**
+ * Plays without opening, on screens with a mouse. It only appears with the
+ * songs already loaded, so the click can start the music right away.
+ */
+function QuickPlay({ playable: { key, load, label } }: { playable: Playable }) {
+  const { playQueue } = usePlayerEngine();
+  const { data } = useLoad(key, load, { keep: true });
+  const songs = data?.song ?? data?.entry ?? [];
+  if (songs.length === 0) return null;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
+      <button
+        type="button"
+        onClick={() => playQueue(songs)}
+        aria-label={label}
+        className="pointer-events-auto absolute right-2 bottom-2 hidden h-11 w-11 translate-y-1 items-center justify-center rounded-full bg-accent text-bg opacity-0 shadow-lg shadow-black/50 transition group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100 md:pointer-fine:flex"
+      >
+        <Play className="ml-0.5 h-5 w-5 fill-current" />
+      </button>
+    </div>
+  );
+}
+
+interface CardProps {
   coverArt: string | undefined;
   title: string;
   subtitle: string;
   onClick: () => void;
   action?: ReactNode;
-}) {
+  playable?: Playable;
+  round?: boolean;
+}
+
+function Card({ coverArt, title, subtitle, onClick, action, playable, round }: CardProps) {
+  const { hasAttention, handlers } = useAttention();
+  const pad = action ? 'pr-7' : '';
   return (
     <div className="group relative min-w-0">
-      <button type="button" onClick={onClick} className="block w-full text-left">
+      <button type="button" onClick={onClick} className="block w-full text-left" {...handlers}>
         <CoverArt
           id={coverArt}
           alt=""
           size={400}
-          rounded="rounded-lg"
+          rounded={round ? 'rounded-full' : 'rounded-lg'}
           className="aspect-square w-full shadow-md shadow-black/40 transition-transform group-hover:scale-[1.02]"
         />
-        <span className={`mt-2 block truncate text-sm font-semibold ${action ? 'pr-7' : ''}`}>
-          {title}
-        </span>
-        <span className={`mt-0.5 block truncate text-xs text-muted ${action ? 'pr-7' : ''}`}>
-          {subtitle}
-        </span>
+        <span className={`mt-2 block truncate text-sm font-semibold ${pad}`}>{title}</span>
+        <span className={`mt-0.5 block truncate text-xs text-muted ${pad}`}>{subtitle}</span>
       </button>
+      {playable && hasAttention && <QuickPlay playable={playable} />}
       {action}
     </div>
   );
@@ -60,6 +114,11 @@ export function AlbumCard({
       title={album.name}
       subtitle={subtitle}
       onClick={() => navigate({ view: 'album', id: album.id })}
+      playable={{
+        key: `album:${album.id}`,
+        load: (session) => getAlbum(session, album.id),
+        label: `Reproducir ${album.name}`,
+      }}
       action={
         <button
           type="button"
@@ -91,6 +150,24 @@ export function PlaylistCard({ playlist }: { playlist: Playlist }) {
       title={playlist.name}
       subtitle={usePlaylistSubtitle(playlist)}
       onClick={() => navigate({ view: 'playlist', id: playlist.id })}
+      playable={{
+        key: `playlist:${playlist.id}`,
+        load: (session) => getPlaylist(session, playlist.id),
+        label: `Reproducir ${playlist.name}`,
+      }}
+    />
+  );
+}
+
+export function ArtistCard({ artist }: { artist: Artist }) {
+  const { navigate } = useNavigation();
+  return (
+    <Card
+      coverArt={artist.coverArt}
+      title={artist.name}
+      subtitle={artist.albumCount ? albumsLabel(artist.albumCount) : 'Artista'}
+      round
+      onClick={() => navigate({ view: 'artist', id: artist.id })}
     />
   );
 }

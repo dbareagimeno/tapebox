@@ -1,9 +1,19 @@
 import type { TestInfo } from '@playwright/test';
-import { button, createPlaylist, drag, openAlbum, openPlaylist, sheet, titles } from './app.ts';
+import {
+  button,
+  createPlaylist,
+  drag,
+  logout,
+  openAlbum,
+  openPlaylist,
+  sheet,
+  titles,
+} from './app.ts';
 import { expect, test } from './fixtures.ts';
 
 // The server is shared by every test and project
-const unique = (name: string, info: TestInfo) => `${name} ${info.project.name}${info.retry}`;
+const unique = (name: string, info: TestInfo) =>
+  `${name} ${info.project.name}${info.retry}-${info.repeatEachIndex}`;
 
 test('creates, edits, shares and deletes a playlist', async ({ page, login }, info) => {
   const name = unique('Mix', info);
@@ -36,9 +46,11 @@ test('creates, edits, shares and deletes a playlist', async ({ page, login }, in
   await expect.poll(() => titles(songs)).toEqual(['Beta 3', 'Beta 2']);
   await expect(page.getByRole('main')).toContainText('compartida');
 
-  page.once('dialog', (dialog) => void dialog.accept());
   await button(page, 'Eliminar playlist').click();
+  await button(sheet(page, '¿Eliminar la playlist?'), 'Eliminar').click();
   await expect(page.getByRole('status')).toContainText('eliminada');
+  await expect(page.getByRole('heading', { name: 'Tu biblioteca' })).toBeVisible();
+  await expect(button(page.getByRole('main'), new RegExp(`^${renamed}`))).toHaveCount(0);
 });
 
 test('someone else can play a shared playlist but not change it', async ({ page, login }, info) => {
@@ -51,8 +63,7 @@ test('someone else can play a shared playlist but not change it', async ({ page,
   await button(page, 'Guardar').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await button(page, 'Biblioteca').click();
-  await button(page, 'Cerrar sesión').click();
+  await logout(page);
   await login('bob');
   await openPlaylist(page, name);
   await expect(page.getByRole('main')).toContainText('de admin');
@@ -82,4 +93,40 @@ test('warns about songs that were already in the playlist', async ({ page, login
   await expect(page.getByRole('status')).toContainText('3 canciones añadidas');
   await openPlaylist(page, name);
   await expect(page.getByRole('main')).toContainText('6 pistas');
+});
+
+test('removes several songs at once', async ({ page, login }, info) => {
+  const name = unique('Trim', info);
+  await login();
+  await createPlaylist(page, 'Beta', name);
+  await openPlaylist(page, name);
+  const main = page.getByRole('main');
+  await button(main, 'Seleccionar').click();
+  await button(main, /^Beta 1/).click();
+  await button(main, /^Beta 3/).click();
+  await button(page, 'Quitar de la playlist (selección)').click();
+  await expect(page.getByRole('status')).toContainText('2 canciones quitadas');
+  await expect(main).toContainText('1 pista');
+  await expect
+    .poll(() => titles(main.getByRole('button', { name: /^Beta \d/ })))
+    .toEqual(['Beta 2']);
+});
+
+test('asks before losing changes to a playlist', async ({ page, login }, info) => {
+  const name = unique('Draft', info);
+  await login();
+  await createPlaylist(page, 'Beta', name);
+  await openPlaylist(page, name);
+  await button(page, 'Editar playlist').click();
+  const editor = sheet(page, 'Editar playlist');
+  await editor.getByLabel('Nombre').fill('Other');
+  await button(editor, 'Cerrar').click();
+  const question = sheet(page, '¿Descartar los cambios?');
+  await button(question, 'Cancelar').click();
+  await expect(question).toHaveCount(0);
+  await expect(editor.getByLabel('Nombre')).toHaveValue('Other');
+  await button(editor, 'Cerrar').click();
+  await button(question, 'Descartar').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 });

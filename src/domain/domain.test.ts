@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { moveItem, shuffleArray, uniqueKeys } from './array';
-import { byReleaseYear } from './artists';
+import { byReleaseYear, filterArtists, groupByLetter, indexLetter } from './artists';
 import { formatTime, formatTotalDuration, greetingByHour, songsLabel } from './format';
 import {
   availableDecades,
   availableGenres,
   DEFAULT_ALBUM_FILTER,
+  discStarts,
   filterAlbums,
+  hasFilters,
   sanitizeFilter,
+  searchAlbums,
 } from './library';
+import { activeLine, fromStructured, fromText } from './lyrics';
 import { canEdit, sameSongs, withoutDuplicates } from './playlists';
 import { resolveQuality } from './quality';
 import { addRecentSearch } from './recentSearches';
 import { compareQueues, resumePoint } from './remoteQueue';
 import { isExpired, sleepIn, sleepLabel } from './sleep';
-import type { Album, Playlist, Song } from './types';
+import { matchesText } from './text';
+import type { Album, Artist, Playlist, Song } from './types';
 
 const songs = (ids: string): Song[] => [...ids].map((id) => ({ id, title: id, duration: 100 }));
 const ids = (list: { id: string }[]) => list.map(({ id }) => id).join('');
@@ -83,6 +88,112 @@ describe('albums', () => {
 
   it('orders a discography from the oldest', () => {
     expect(ids(byReleaseYear(albums))).toBe('bÁc');
+  });
+
+  it('finds albums by name or artist, and knows when there are filters', () => {
+    expect(ids(searchAlbums(albums, 'ZOE'))).toBe('b');
+    expect(ids(searchAlbums(albums, 'a'))).toBe('Ác');
+    expect(ids(searchAlbums(albums, ''))).toBe('bÁc');
+    expect(hasFilters(DEFAULT_ALBUM_FILTER)).toBe(false);
+    expect(hasFilters({ ...DEFAULT_ALBUM_FILTER, decade: 1990 })).toBe(true);
+  });
+
+  it('tells where each disc starts, only with more than one', () => {
+    const disc = (id: string, discNumber?: number): Song => ({
+      id,
+      title: id,
+      duration: 1,
+      ...(discNumber !== undefined && { discNumber }),
+    });
+    expect([...discStarts([disc('a', 1), disc('b', 1)])]).toEqual([]);
+    expect([...discStarts([disc('a'), disc('b', 2), disc('c', 2), disc('d', 3)])]).toEqual([
+      [0, 1],
+      [1, 2],
+      [3, 3],
+    ]);
+  });
+});
+
+describe('artists', () => {
+  const artist = (name: string, albumCount = 1): Artist => ({ id: name, name, albumCount });
+  const artists = [artist('Zoe', 1), artist('Álvaro', 5), artist('abba', 2), artist('10cc', 2)];
+
+  it('filters ignoring accents, and sorts by name or albums', () => {
+    expect(ids(filterArtists(artists, '', 'name'))).toBe('10ccabbaÁlvaroZoe');
+    expect(ids(filterArtists(artists, 'alv', 'name'))).toBe('Álvaro');
+    expect(ids(filterArtists(artists, '', 'albums'))).toBe('Álvaro10ccabbaZoe');
+  });
+
+  it('groups them by initial', () => {
+    expect(indexLetter('Ñu')).toBe('N');
+    expect(indexLetter('¡Hola!')).toBe('#');
+    const groups = groupByLetter(filterArtists([...artists, artist('Щ')], '', 'name'));
+    expect(groups.map((group) => `${group.letter}${group.artists.length}`)).toEqual([
+      '#2',
+      'A2',
+      'Z1',
+    ]);
+  });
+
+  it('compares text as people type it', () => {
+    expect(matchesText('  CAFE ', undefined, 'Un café')).toBe(true);
+    expect(matchesText('té', 'Cafe')).toBe(false);
+  });
+});
+
+describe('lyrics', () => {
+  it('prefers the lyrics with times, applying their offset', () => {
+    const lyrics = fromStructured([
+      { synced: false, line: [{ value: 'plain' }] },
+      {
+        synced: true,
+        offset: 500,
+        line: [
+          { start: 3000, value: 'second' },
+          { start: 1000, value: 'first' },
+        ],
+      },
+    ]);
+    expect(lyrics).toEqual({
+      synced: true,
+      lines: [
+        { time: 0.5, text: 'first' },
+        { time: 2.5, text: 'second' },
+      ],
+    });
+    expect(activeLine(lyrics!, 0)).toBe(-1);
+    expect(activeLine(lyrics!, 1)).toBe(0);
+    expect(activeLine(lyrics!, 99)).toBe(1);
+  });
+
+  it('falls back to lyrics without times, and to nothing', () => {
+    const plain = fromStructured([
+      { synced: true, line: [{ value: '' }] },
+      { synced: true, line: [{ value: '' }, { value: 'only' }, { value: ' ' }] },
+    ]);
+    expect(plain).toEqual({ synced: false, lines: [{ time: null, text: 'only' }] });
+    expect(activeLine(plain!, 10)).toBe(-1);
+    expect(fromStructured([])).toBeNull();
+    expect(fromStructured([{ synced: true }])).toBeNull();
+  });
+
+  it('reads plain text and LRC', () => {
+    expect(fromText('\n  Hello \r\nworld\n\n')).toEqual({
+      synced: false,
+      lines: [
+        { time: null, text: 'Hello' },
+        { time: null, text: 'world' },
+      ],
+    });
+    expect(fromText('[ar:Someone]\n[00:05.50]Later\n[00:01.00][01:00]Twice')).toEqual({
+      synced: true,
+      lines: [
+        { time: 1, text: 'Twice' },
+        { time: 5.5, text: 'Later' },
+        { time: 60, text: 'Twice' },
+      ],
+    });
+    expect(fromText('  \n ')).toBeNull();
   });
 });
 

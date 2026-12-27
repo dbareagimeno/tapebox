@@ -5,6 +5,7 @@ import { FavoriteButton } from '../components/FavoriteButton';
 import { DetailStatus } from '../components/LoadStatus';
 import { SongList } from '../components/SongList';
 import { formatTotalDuration, songsLabel } from '../domain/format';
+import { discStarts } from '../domain/library';
 import { useNavigation } from '../state/NavigationContext';
 import { usePlayerEngine } from '../state/PlayerContext';
 import { useLoad } from '../state/useLoad';
@@ -17,6 +18,7 @@ export function AlbumView({ id }: { id: string }) {
   if (!album) return <DetailStatus failed={failed} onRetry={reload} onBack={goBack} />;
 
   const songs = album.song ?? [];
+  const discs = [...discStarts(songs)].map(([index, disc]) => [index, `Disco ${disc}`] as const);
   const { artistId } = album;
   const details = [album.year, songsLabel(album.songCount), formatTotalDuration(album.duration)];
 
@@ -51,7 +53,12 @@ export function AlbumView({ id }: { id: string }) {
         </button>
         <p className="mt-1 text-xs text-muted">{details.filter(Boolean).join(' • ')}</p>
       </DetailHeader>
-      <SongList songs={songs} look="number" onPlay={(index) => playQueue(songs, index)} />
+      <SongList
+        songs={songs}
+        look="number"
+        headings={new Map(discs)}
+        onPlay={(index) => playQueue(songs, index)}
+      />
     </div>
   );
 }

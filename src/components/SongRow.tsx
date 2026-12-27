@@ -36,7 +36,16 @@ function Leading({ song, index, look, selected }: Omit<SongRowProps, 'onClick' |
     return <Icon className={`h-6 w-6 shrink-0 ${selected ? 'text-accent' : 'text-muted'}`} />;
   }
   if (look === 'cover') {
-    return <CoverArt id={song.coverArt} alt="" size={120} className="h-12 w-12 shrink-0" />;
+    return (
+      <span className="relative h-12 w-12 shrink-0">
+        <CoverArt id={song.coverArt} alt="" size={120} className="h-12 w-12" />
+        {isCurrent && isPlaying && (
+          <span className="absolute inset-0 flex items-center justify-center rounded-md bg-black/55">
+            <PlayingBars />
+          </span>
+        )}
+      </span>
+    );
   }
   return (
     <span

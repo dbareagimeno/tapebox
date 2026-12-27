@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BottomNav, DesktopSidebar } from '../components/BottomNav';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ItemMenu } from '../components/ItemMenu';
 import { LoadError } from '../components/LoadStatus';
 import { LoginView } from '../components/LoginView';
@@ -21,6 +21,7 @@ import { PlayerProvider, usePlayer } from '../state/PlayerContext';
 import { SettingsProvider } from '../state/SettingsContext';
 import { useKeyboardShortcuts } from '../state/useKeyboardShortcuts';
 import { useRemoteQueue } from '../state/useRemoteQueue';
+import { useSearch } from '../state/useSearch';
 import { AlbumView } from '../views/AlbumView';
 import { ArtistView } from '../views/ArtistView';
 import { HomeView } from '../views/HomeView';
@@ -30,19 +31,19 @@ import { SearchView } from '../views/SearchView';
 
 function CurrentView() {
   const { route } = useNavigation();
-  // Here so the text survives visiting a result and coming back
-  const [searchText, setSearchText] = useState('');
+  // Here so it survives visiting a result and coming back
+  const search = useSearch();
   switch (route.view) {
     case 'home':
       return <HomeView />;
     case 'search':
-      return <SearchView text={searchText} onTextChange={setSearchText} />;
+      return <SearchView search={search} />;
     case 'library':
       return <LibraryView tab={route.tab} />;
     case 'album':
       return <AlbumView key={route.id} id={route.id} />;
     case 'artist':
-      return <ArtistView id={route.id} />;
+      return <ArtistView key={route.id} id={route.id} />;
     case 'playlist':
       return <PlaylistView key={route.id} id={route.id} />;
   }
@@ -66,6 +67,8 @@ function Overlays() {
         return <SleepSheet key={overlay} />;
       case 'settings':
         return <SettingsSheet key={overlay} />;
+      case 'confirm':
+        return subjects.confirm && <ConfirmDialog key={overlay} request={subjects.confirm} />;
     }
   });
 }

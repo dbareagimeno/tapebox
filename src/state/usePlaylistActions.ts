@@ -1,5 +1,6 @@
 import { useRef } from 'react';
-import { deletePlaylist, getPlaylist, removeSongAt } from '../api/playlists';
+import { deletePlaylist, getPlaylist, removeSongsAt } from '../api/playlists';
+import { countLabel } from '../domain/format';
 import { locateSong } from '../domain/playlists';
 import type { Playlist } from '../domain/types';
 import { useAuth } from './AuthContext';
@@ -9,35 +10,43 @@ import { invalidate } from './useLoad';
 
 export function usePlaylistActions(playlist: Playlist | undefined) {
   const { session } = useAuth();
-  const { goBack } = useNavigation();
+  const { goBack, openConfirm } = useNavigation();
   const notify = useNotify();
   const queueRef = useRef(Promise.resolve());
 
   /**
    * The server only removes by position, and the list on screen may be old. So
-   * the position is looked up right before, one removal at a time.
+   * the positions are looked up right before, one removal at a time.
    */
-  const remove = (index: number): Promise<void> => {
-    if (!session || !playlist) return Promise.resolve();
+  const removeMany = (indexes: number[]): Promise<void> => {
+    if (!session || !playlist || indexes.length === 0) return Promise.resolve();
     const shown = playlist.entry ?? [];
     queueRef.current = queueRef.current.then(async () => {
       try {
-        const current = await getPlaylist(session, playlist.id);
-        const position = locateSong(shown, index, current.entry ?? []);
-        if (position >= 0) await removeSongAt(session, playlist.id, position);
+        const current = (await getPlaylist(session, playlist.id)).entry ?? [];
+        const positions = indexes
+          .map((index) => locateSong(shown, index, current))
+          .filter((position) => position >= 0);
+        if (positions.length > 0) await removeSongsAt(session, playlist.id, positions);
+        if (indexes.length > 1) {
+          notify(countLabel(positions.length, 'canción quitada', 'canciones quitadas'));
+        }
       } catch {
-        notify('No se pudo quitar la canción.');
+        notify(indexes.length > 1 ? 'No se pudieron quitar.' : 'No se pudo quitar la canción.');
       }
       invalidate('playlist', 'home');
     });
     return queueRef.current;
   };
 
-  const deleteAll = async (): Promise<void> => {
-    if (!session || !playlist) return;
-    if (!window.confirm(`¿Eliminar la playlist «${playlist.name}»?`)) return;
+  const remove = (index: number): Promise<void> => removeMany([index]);
+
+  const deleteNow = async (target: Playlist): Promise<void> => {
+    if (!session) return;
     try {
-      await deletePlaylist(session, playlist.id);
+      await deletePlaylist(session, target.id);
+      // Not the open one, which is about to go away
+      invalidate('playlists', 'home');
       notify('Playlist eliminada');
       goBack();
     } catch {
@@ -45,5 +54,15 @@ export function usePlaylistActions(playlist: Playlist | undefined) {
     }
   };
 
-  return { remove, deleteAll };
+  const deleteAll = (): void => {
+    if (!playlist) return;
+    openConfirm({
+      title: '¿Eliminar la playlist?',
+      message: `«${playlist.name}» desaparecerá para todos. No se puede deshacer.`,
+      confirmLabel: 'Eliminar',
+      onConfirm: () => void deleteNow(playlist),
+    });
+  };
+
+  return { remove, removeMany, deleteAll };
 }

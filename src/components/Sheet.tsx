@@ -38,7 +38,7 @@ export function Sheet({ title, onClose, actions, header, children }: SheetProps)
         tabIndex={-1}
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-black/70 backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-black/70 backdrop-blur-[2px] motion-safe:animate-fade-in"
       />
       <div
         ref={panelRef}
@@ -46,7 +46,7 @@ export function Sheet({ title, onClose, actions, header, children }: SheetProps)
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="safe-bottom relative flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-2xl bg-surface shadow-2xl outline-none md:rounded-2xl"
+        className="safe-bottom relative flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-2xl bg-surface shadow-2xl outline-none motion-safe:animate-sheet-in md:rounded-2xl md:motion-safe:animate-pop-in"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
           {header ?? <h2 className="truncate text-lg font-bold">{title}</h2>}

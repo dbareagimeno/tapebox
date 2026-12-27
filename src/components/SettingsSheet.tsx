@@ -1,4 +1,6 @@
+import { ExternalLink, LogOut } from 'lucide-react';
 import type { QualitySetting } from '../domain/quality';
+import { useAuth } from '../state/AuthContext';
 import { useNavigation } from '../state/NavigationContext';
 import { useSettings } from '../state/SettingsContext';
 import { SHORTCUTS } from '../state/useKeyboardShortcuts';
@@ -15,6 +17,57 @@ const QUALITIES: { value: QualitySetting; label: string; detail: string }[] = [
 ];
 
 const HEADING = 'px-2 pb-1 text-xs font-semibold tracking-wider text-muted uppercase';
+const ROW =
+  'flex w-full items-center gap-3.5 rounded-xl px-2 py-3 text-left text-[15px] hover:bg-white/5';
+
+function Account() {
+  const { session, logout } = useAuth();
+  const { navigate } = useNavigation();
+  if (!session) return null;
+  return (
+    <section className="mb-6">
+      <h3 className={HEADING}>Cuenta</h3>
+      <div className="flex items-center gap-3 px-2 py-2">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-bg uppercase">
+          {(session.name || session.username).slice(0, 1)}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[15px] font-semibold">
+            {session.name || session.username}
+          </span>
+          <span className="block truncate text-xs text-muted">
+            {session.username}
+            {session.isAdmin && ' • administrador'}
+          </span>
+        </span>
+      </div>
+      <a href="/app/" target="_blank" rel="noreferrer" className={ROW}>
+        <ExternalLink className="h-5 w-5 shrink-0 opacity-85" />
+        <span>
+          <span className="block">Abrir Navidrome</span>
+          <span className="block text-xs text-muted">
+            Administración y perfil, en otra pestaña.
+          </span>
+        </span>
+      </a>
+      {/* With single sign-on, the proxy in front decides when the session ends */}
+      {session.mode === 'password' && (
+        <button
+          type="button"
+          onClick={() => {
+            // Replaces this sheet, so nothing is left open for whoever signs in next
+            navigate({ view: 'home' });
+            logout();
+          }}
+          className={`${ROW} text-red-400`}
+        >
+          <LogOut className="h-5 w-5 shrink-0" />
+          Cerrar sesión
+        </button>
+      )}
+    </section>
+  );
+}
 
 export function SettingsSheet() {
   const { closeOverlay } = useNavigation();
@@ -24,6 +77,7 @@ export function SettingsSheet() {
 
   return (
     <Sheet title="Ajustes" onClose={() => closeOverlay('settings')}>
+      <Account />
       <fieldset>
         <legend className={HEADING}>Calidad de sonido</legend>
         {options.map(({ value, label, detail }) => (

@@ -9,7 +9,9 @@ A mobile-first, Spotify-inspired web frontend for [Navidrome](https://www.navidr
 - **Lock-screen & Bluetooth controls** using the `MediaSession` API.
 - **Playlists**: create, rename, describe, share and reorder by dragging; add songs, whole albums or the queue, with a warning about duplicates.
 - **Queue** that can be reordered, saved as a playlist, and continued on another device.
-- **Library & search**: albums sorted and filtered by year, genre or date, artists, favorite songs and albums, and recent searches.
+- **Library & search**: albums sorted and filtered by year, genre or date, artists with an A–Z index, favorite songs, albums and artists, and recent searches.
+- **Discovery**: random mixes and albums, a radio from any song or artist, popular songs and similar artists. The last three are better with Last.fm set up in Navidrome.
+- **Lyrics**, following the song when they have times.
 - **Sleep timer**: after a while or at the end of the song.
 - **Data saver**: MP3 at 160 kbps instead of the original file, always or only on mobile data where the browser can tell. Needs `ffmpeg` on the server.
 - **Dual authentication**: supports optional reverse-proxy SSO (`GET /sso/session`) with automatic fallback to standard Navidrome password login (`POST /auth/login`).

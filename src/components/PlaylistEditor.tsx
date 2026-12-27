@@ -10,14 +10,22 @@ const INPUT =
 
 /** Name, visibility and order of a playlist. Nothing changes until it is saved. */
 export function PlaylistEditor({ playlist }: { playlist: Playlist }) {
-  const { closeOverlay } = useNavigation();
+  const { closeOverlay, openConfirm } = useNavigation();
   const notify = useNotify();
   const editor = usePlaylistEditor(playlist);
   const { draft } = editor;
 
   const close = () => {
-    if (editor.isDirty && !window.confirm('¿Descartar los cambios?')) return;
-    closeOverlay('edit');
+    if (!editor.isDirty) {
+      closeOverlay('edit');
+      return;
+    }
+    openConfirm({
+      title: '¿Descartar los cambios?',
+      message: 'Lo que has cambiado en la playlist no se guardará.',
+      confirmLabel: 'Descartar',
+      alsoClose: 'edit',
+    });
   };
   const save = async () => {
     if (!(await editor.save())) return;

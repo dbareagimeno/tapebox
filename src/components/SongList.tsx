@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { CheckCheck, ListChecks, ListMusic, ListPlus, ListStart, X } from 'lucide-react';
+import {
+  CheckCheck,
+  ListChecks,
+  ListMusic,
+  ListPlus,
+  ListStart,
+  Trash2,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { uniqueKeys } from '../domain/array';
 import type { Song } from '../domain/types';
 import { useNavigation } from '../state/NavigationContext';
@@ -12,22 +21,34 @@ interface SongListProps {
   onPlay: (index: number) => void;
   /** Adds "remove from this playlist" to the menu of each song. */
   onRemove?: (index: number) => void;
+  /** Removes the selected songs, by position. */
+  onRemoveMany?: (indexes: number[]) => void;
+  /** Titles to show before some positions, such as the start of each disc. */
+  headings?: ReadonlyMap<number, string>;
 }
 
 interface SelectionBarProps {
   songs: Song[];
   onSelectAll: () => void;
   onDone: () => void;
+  onRemove: (() => void) | undefined;
 }
 
-function SelectionBar({ songs, onSelectAll, onDone }: SelectionBarProps) {
+interface Action {
+  label: string;
+  icon: LucideIcon;
+  run: () => void;
+}
+
+function SelectionBar({ songs, onSelectAll, onDone, onRemove }: SelectionBarProps) {
   const { openPicker } = useNavigation();
   const { playNext, addToQueue } = useSongActions();
-  const actions = [
-    { label: 'Reproducir a continuación', icon: ListStart, run: playNext },
-    { label: 'Añadir a la cola', icon: ListPlus, run: addToQueue },
-    { label: 'Añadir a una playlist', icon: ListMusic, run: openPicker },
+  const actions: Action[] = [
+    { label: 'Reproducir a continuación', icon: ListStart, run: () => playNext(songs) },
+    { label: 'Añadir a la cola', icon: ListPlus, run: () => addToQueue(songs) },
+    { label: 'Añadir a una playlist', icon: ListMusic, run: () => openPicker(songs) },
   ];
+  if (onRemove) actions.push({ label: 'Quitar de la playlist', icon: Trash2, run: onRemove });
   const button = 'p-2 text-white/90 hover:text-white disabled:opacity-30';
 
   return (
@@ -52,7 +73,7 @@ function SelectionBar({ songs, onSelectAll, onDone }: SelectionBarProps) {
           aria-label={`${label} (selección)`}
           disabled={songs.length === 0}
           onClick={() => {
-            run(songs);
+            run();
             onDone();
           }}
           className={button}
@@ -65,7 +86,14 @@ function SelectionBar({ songs, onSelectAll, onDone }: SelectionBarProps) {
 }
 
 /** Songs with their menu, where several can be selected to act on all of them. */
-export function SongList({ songs, look = 'cover', onPlay, onRemove }: SongListProps) {
+export function SongList({
+  songs,
+  look = 'cover',
+  onPlay,
+  onRemove,
+  onRemoveMany,
+  headings,
+}: SongListProps) {
   const { openMenu } = useNavigation();
   // By position, as a playlist can have the same song twice. null: not selecting.
   const [selection, setSelection] = useState<ReadonlySet<number> | null>(null);
@@ -85,6 +113,7 @@ export function SongList({ songs, look = 'cover', onPlay, onRemove }: SongListPr
           songs={songs.filter((_, index) => selection.has(index))}
           onSelectAll={() => setSelection(new Set(songs.keys()))}
           onDone={() => setSelection(null)}
+          onRemove={onRemoveMany && (() => onRemoveMany([...selection].sort((a, b) => b - a)))}
         />
       ) : (
         songs.length > 1 && (
@@ -101,21 +130,27 @@ export function SongList({ songs, look = 'cover', onPlay, onRemove }: SongListPr
         )
       )}
       {songs.map((song, index) => (
-        <SongRow
-          key={keys[index]}
-          song={song}
-          index={index}
-          look={look}
-          selected={selection?.has(index) ?? null}
-          onClick={() => (selection ? toggle(index) : onPlay(index))}
-          onOpenMenu={() =>
-            openMenu({
-              kind: 'song',
-              song,
-              ...(onRemove && { onRemove: () => onRemove(index) }),
-            })
-          }
-        />
+        <div key={keys[index]}>
+          {headings?.has(index) && (
+            <h3 className="px-4 pt-4 pb-1 text-xs font-semibold tracking-wider text-muted uppercase">
+              {headings.get(index)}
+            </h3>
+          )}
+          <SongRow
+            song={song}
+            index={index}
+            look={look}
+            selected={selection?.has(index) ?? null}
+            onClick={() => (selection ? toggle(index) : onPlay(index))}
+            onOpenMenu={() =>
+              openMenu({
+                kind: 'song',
+                song,
+                ...(onRemove && { onRemove: () => onRemove(index) }),
+              })
+            }
+          />
+        </div>
       ))}
     </div>
   );

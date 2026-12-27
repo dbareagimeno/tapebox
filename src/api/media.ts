@@ -1,6 +1,7 @@
+import { fromStructured, fromText, type Lyrics, type StructuredLyrics } from '../domain/lyrics';
 import type { StreamQuality } from '../domain/quality';
-import type { Session } from '../domain/types';
-import { buildUrl, mutate } from './client';
+import type { Session, Song } from '../domain/types';
+import { buildUrl, mutate, query } from './client';
 
 /**
  * MP3 because it is the only transcoded format that every browser plays and
@@ -44,4 +45,29 @@ export async function scrobble(
   } catch {
     // Best effort, never interrupts playback
   }
+}
+
+async function getStructuredLyrics(session: Session, songId: string): Promise<Lyrics | null> {
+  try {
+    const res = await query<{ lyricsList?: { structuredLyrics?: StructuredLyrics[] } }>(
+      session,
+      'getLyricsBySongId',
+      { id: songId },
+    );
+    return fromStructured(res.lyricsList?.structuredLyrics ?? []);
+  } catch {
+    // Only OpenSubsonic servers have it
+    return null;
+  }
+}
+
+/** The lyrics in the files, or else those the server finds by artist and title; null if none. */
+export async function getLyrics(session: Session, song: Song): Promise<Lyrics | null> {
+  const structured = await getStructuredLyrics(session, song.id);
+  if (structured) return structured;
+  const res = await query<{ lyrics?: { value?: string } }>(session, 'getLyrics', {
+    artist: song.artist,
+    title: song.title,
+  });
+  return fromText(res.lyrics?.value ?? '');
 }

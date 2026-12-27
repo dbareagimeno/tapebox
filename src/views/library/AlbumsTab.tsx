@@ -1,19 +1,23 @@
-import { ArrowDownNarrowWide, ArrowUpNarrowWide } from 'lucide-react';
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, X } from 'lucide-react';
 import { getAllAlbums } from '../../api/library';
 import { AlbumCard, GRID } from '../../components/Cards';
+import { FilterInput } from '../../components/FilterInput';
 import { LoadStatus } from '../../components/LoadStatus';
 import { albumsLabel } from '../../domain/format';
 import {
   availableDecades,
   availableGenres,
   filterAlbums,
+  hasFilters,
   sanitizeFilter,
+  searchAlbums,
   type AlbumFilter,
   type AlbumSort,
 } from '../../domain/library';
 import type { Album } from '../../domain/types';
 import { useAlbumFilter } from '../../state/useAlbumFilter';
 import { useLoad } from '../../state/useLoad';
+import { useRemembered } from '../../state/useRemembered';
 
 const SORTS: { value: AlbumSort; label: string }[] = [
   { value: 'name', label: 'Nombre' },
@@ -28,19 +32,24 @@ const STARTS_DESCENDING: AlbumSort[] = ['year', 'added'];
 const SELECT =
   'max-w-40 min-w-0 rounded-full bg-surface-hover px-3 py-1.5 text-base text-white focus:ring-1 focus:ring-accent focus:outline-none md:text-sm';
 
+const NO_FILTERS = { genre: null, decade: null };
+
 interface ToolbarProps {
   albums: Album[];
   filter: AlbumFilter;
   onChange: (patch: Partial<AlbumFilter>) => void;
+  text: string;
+  onTextChange: (text: string) => void;
 }
 
-function Toolbar({ albums, filter, onChange }: ToolbarProps) {
+function Toolbar({ albums, filter, onChange, text, onTextChange }: ToolbarProps) {
   const genres = availableGenres(albums);
   const decades = availableDecades(albums);
   const DirectionIcon = filter.descending ? ArrowDownNarrowWide : ArrowUpNarrowWide;
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
+      <FilterInput label="Filtrar álbumes" value={text} onChange={onTextChange} />
       <select
         aria-label="Ordenar por"
         value={filter.sort}
@@ -92,6 +101,19 @@ function Toolbar({ albums, filter, onChange }: ToolbarProps) {
           ))}
         </select>
       )}
+      {(hasFilters(filter) || text.trim() !== '') && (
+        <button
+          type="button"
+          onClick={() => {
+            onChange(NO_FILTERS);
+            onTextChange('');
+          }}
+          className="flex items-center gap-1 rounded-full bg-accent/15 py-1.5 pr-3 pl-2 text-sm font-medium text-accent hover:bg-accent/25"
+        >
+          <X className="h-4 w-4" />
+          Limpiar filtros
+        </button>
+      )}
     </div>
   );
 }
@@ -99,13 +121,20 @@ function Toolbar({ albums, filter, onChange }: ToolbarProps) {
 export function AlbumsTab() {
   const { data: albums, failed, reload } = useLoad('albums', getAllAlbums);
   const [savedFilter, changeFilter] = useAlbumFilter();
+  const [text, setText] = useRemembered('albums.text', '');
   if (!albums) return <LoadStatus failed={failed} onRetry={reload} />;
 
   const filter = sanitizeFilter(savedFilter, albums);
-  const shown = filterAlbums(albums, filter);
+  const shown = filterAlbums(searchAlbums(albums, text), filter);
   return (
     <>
-      <Toolbar albums={albums} filter={filter} onChange={changeFilter} />
+      <Toolbar
+        albums={albums}
+        filter={filter}
+        onChange={changeFilter}
+        text={text}
+        onTextChange={setText}
+      />
       {shown.length < albums.length && (
         <p className="mb-3 text-xs text-muted">{albumsLabel(shown.length)}</p>
       )}

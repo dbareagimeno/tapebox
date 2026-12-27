@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
-import { getAlbumList } from '../api/library';
+import { RefreshCw, Shuffle } from 'lucide-react';
+import { getAlbumList, getRandomSongs } from '../api/library';
 import { getPlaylists } from '../api/playlists';
+import { AccountButton } from '../components/AccountButton';
 import { AlbumCard, PlaylistCard, SHELF } from '../components/Cards';
 import { CoverArt } from '../components/CoverArt';
 import { LoadError } from '../components/LoadStatus';
@@ -8,7 +10,8 @@ import { greetingByHour } from '../domain/format';
 import type { Album, Session } from '../domain/types';
 import { useAuth } from '../state/AuthContext';
 import { useNavigation } from '../state/NavigationContext';
-import { useLoad } from '../state/useLoad';
+import { usePlayerEngine } from '../state/PlayerContext';
+import { invalidate, useLoad } from '../state/useLoad';
 
 async function loadHome(session: Session) {
   const [newest, recent, frequent, playlists] = await Promise.all([
@@ -22,25 +25,57 @@ async function loadHome(session: Session) {
 
 function Header() {
   const { session } = useAuth();
-  const { openOverlay } = useNavigation();
-  const name = session?.name ?? '';
   return (
     <header className="flex items-center justify-between pt-1">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">
           {greetingByHour(new Date().getHours())}
         </h1>
-        <p className="mt-0.5 text-xs text-muted">{name}</p>
+        <p className="mt-0.5 text-xs text-muted">{session?.name}</p>
       </div>
+      <AccountButton />
+    </header>
+  );
+}
+
+/** Songs at random, loaded beforehand so they play right after the tap. */
+function RandomMix() {
+  const { playQueue } = usePlayerEngine();
+  const { data: songs, failed } = useLoad('mix', (s) => getRandomSongs(s), { keep: true });
+  if (songs?.length === 0) return null;
+  const artists = [...new Set(songs?.map((song) => song.artist).filter(Boolean))];
+  const another = () => invalidate('mix');
+
+  return (
+    <section className="flex items-center rounded-2xl bg-gradient-to-br from-emerald-700 to-emerald-950 pr-3">
       <button
         type="button"
-        onClick={() => openOverlay('settings')}
-        aria-label="Ajustes"
-        className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-sm font-bold text-bg uppercase"
+        disabled={!songs}
+        onClick={() => {
+          if (songs) playQueue(songs);
+          another(); // ready for the next tap
+        }}
+        className="flex min-w-0 flex-1 items-center gap-4 rounded-2xl p-4 text-left transition enabled:hover:bg-white/5 enabled:active:scale-[0.99]"
       >
-        {name.slice(0, 1)}
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-bg shadow-lg">
+          <Shuffle className="h-5 w-5" />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-lg font-bold">Mezcla aleatoria</span>
+          <span className="block truncate text-xs text-white/70">
+            {songs ? `Con ${artists.slice(0, 4).join(', ') || 'toda tu colección'}` : 'Preparando…'}
+          </span>
+        </span>
       </button>
-    </header>
+      <button
+        type="button"
+        onClick={another}
+        aria-label={failed ? 'Reintentar la mezcla' : 'Preparar otra mezcla'}
+        className="shrink-0 rounded-full p-2.5 text-white/80 transition hover:bg-white/10 hover:text-white active:scale-90"
+      >
+        <RefreshCw className="h-5 w-5" />
+      </button>
+    </section>
   );
 }
 
@@ -51,6 +86,20 @@ function Shelf({ title, children }: { title: string; children: ReactNode[] }) {
       <h2 className="mb-3 text-xl font-bold tracking-tight">{title}</h2>
       <div className={SHELF}>{children}</div>
     </section>
+  );
+}
+
+/** Different on each visit, but the same when going back to the start. */
+function Discover() {
+  const { data: albums = [] } = useLoad('discover', (s) => getAlbumList(s, 'random', 12), {
+    keep: true,
+  });
+  return (
+    <Shelf title="Descubrir álbumes">
+      {albums.map((album) => (
+        <AlbumCard key={album.id} album={album} />
+      ))}
+    </Shelf>
   );
 }
 
@@ -92,6 +141,7 @@ function Shelves({ data }: { data: Awaited<ReturnType<typeof loadHome>> }) {
   }
   return (
     <>
+      <RandomMix />
       <QuickAccess albums={(recent.length > 0 ? recent : newest).slice(0, 6)} />
       <Shelf title="Añadidos recientemente">
         {newest.map((album) => (
@@ -103,6 +153,7 @@ function Shelves({ data }: { data: Awaited<ReturnType<typeof loadHome>> }) {
           <AlbumCard key={album.id} album={album} />
         ))}
       </Shelf>
+      <Discover />
       <Shelf title="Playlists">
         {playlists.map((playlist) => (
           <PlaylistCard key={playlist.id} playlist={playlist} />

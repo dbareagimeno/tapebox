@@ -42,12 +42,13 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
     if (!session) return;
     const asked = version.current;
     try {
-      const { songs, albums } = await getStarred(session);
+      const { songs, albums, artists } = await getStarred(session);
       if (version.current !== asked) return;
       commit(
         new Set([
           ...songs.map((song) => keyOf('song', song.id)),
           ...albums.map((album) => keyOf('album', album.id)),
+          ...artists.map((artist) => keyOf('artist', artist.id)),
         ]),
       );
     } catch {

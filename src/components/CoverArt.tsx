@@ -45,3 +45,24 @@ export function CoverArt({
     />
   );
 }
+
+/**
+ * The colors of a cover, blurred, behind everything else. The parent needs
+ * `relative isolate` so it stays behind its content.
+ */
+export function CoverBackdrop({ coverArt }: { coverArt: string | undefined }) {
+  if (!coverArt) return null;
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+      {/* The small size, already loaded for the lists and the mini player */}
+      <CoverArt
+        id={coverArt}
+        alt=""
+        size={120}
+        rounded="rounded-none"
+        className="h-full w-full scale-125 opacity-40 blur-3xl"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-bg/60 to-bg" />
+    </div>
+  );
+}

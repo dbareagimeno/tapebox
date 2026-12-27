@@ -2,11 +2,18 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { getPlaylist, removeSongAt, replaceSongs, updateDetails } from '../api/playlists';
-import { getStarred, setStarred } from '../api/library';
+import {
+  deletePlaylist,
+  getPlaylist,
+  removeSongsAt,
+  replaceSongs,
+  updateDetails,
+} from '../api/playlists';
+import { getStarred, search, setStarred } from '../api/library';
 import type { Playlist, Session, Song } from '../domain/types';
 import { AuthProvider, useAuth } from './AuthContext';
 import { FavoritesProvider, useFavorites } from './FavoritesContext';
+import { clearLoadCache } from './loadCache';
 import { NavigationProvider, useNavigation } from './NavigationContext';
 import { NoticeProvider, useNotice } from './NoticeContext';
 import { PlayerProvider, usePlayer } from './PlayerContext';
@@ -17,7 +24,9 @@ import { invalidate, useLoad } from './useLoad';
 import { usePlaylistActions } from './usePlaylistActions';
 import { usePlaylistEditor } from './usePlaylistEditor';
 import { useRecentSearches } from './useRecentSearches';
+import { useRemembered } from './useRemembered';
 import { useRemoteQueue } from './useRemoteQueue';
+import { useSearch } from './useSearch';
 
 const SESSION: Session = {
   username: 'alice',
@@ -35,7 +44,12 @@ vi.mock('../api/auth', () => ({
   clearSession: () => undefined,
 }));
 vi.mock('../api/library', () => ({
-  getStarred: vi.fn(async () => ({ songs: [song('1')], albums: [{ id: '1' }], artists: [] })),
+  search: vi.fn(async () => ({ songs: [song('found')], albums: [], artists: [] })),
+  getStarred: vi.fn(async () => ({
+    songs: [song('1')],
+    albums: [{ id: '1' }],
+    artists: [{ id: '7', name: 'Ada' }],
+  })),
   setStarred: vi.fn(async () => undefined),
 }));
 vi.mock('../api/media', () => ({
@@ -47,7 +61,7 @@ vi.mock('../api/media', () => ({
 vi.mock('../api/playlists', () => ({
   deletePlaylist: vi.fn(async () => undefined),
   getPlaylist: vi.fn(),
-  removeSongAt: vi.fn(async () => undefined),
+  removeSongsAt: vi.fn(async () => undefined),
   replaceSongs: vi.fn(async () => undefined),
   updateDetails: vi.fn(async () => undefined),
 }));
@@ -73,6 +87,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  clearLoadCache();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -103,9 +118,11 @@ async function setup<T>(hook: () => T) {
 }
 
 describe('favorites', () => {
-  it('keeps songs and albums apart', async () => {
+  it('keeps songs, albums and artists apart', async () => {
     const favorites = await setup(useFavorites);
     await waitFor(() => expect(favorites().isFavorite('song', '1')).toBe(true));
+    expect(favorites().isFavorite('artist', '7')).toBe(true);
+    expect(favorites().isFavorite('artist', '1')).toBe(false);
     await act(() => favorites().toggleFavorite('song', '1'));
     expect(setStarred).toHaveBeenCalledWith(SESSION, 'song', '1', false);
     expect(favorites().isFavorite('song', '1')).toBe(false);
@@ -155,8 +172,8 @@ describe('removing songs from a playlist', () => {
     vi.mocked(getPlaylist).mockImplementation(async () => {
       return { id: 'p', name: 'x', songCount: 3, duration: 300, entry: server.songs };
     });
-    vi.mocked(removeSongAt).mockImplementation(async (_, __, index) => {
-      server.songs = server.songs.filter((___, i) => i !== index);
+    vi.mocked(removeSongsAt).mockImplementation(async (_, __, indexes) => {
+      server.songs = server.songs.filter((___, i) => !indexes.includes(i));
     });
     const app = await setup(() =>
       usePlaylistActions({ id: 'p', name: 'x', songCount: 3, duration: 300, entry: shown }),
@@ -166,6 +183,46 @@ describe('removing songs from a playlist', () => {
       await Promise.all([remove(0), remove(1), remove(0)]);
     });
     expect(server.songs.map(({ id }) => id)).toEqual(['c']);
+  });
+
+  it('removes several at once, even with repeated songs', async () => {
+    const shown = [song('a'), song('b'), song('a'), song('c')];
+    const server = { songs: shown };
+    vi.mocked(getPlaylist).mockImplementation(async () => {
+      return { id: 'p', name: 'x', songCount: 4, duration: 400, entry: server.songs };
+    });
+    vi.mocked(removeSongsAt).mockImplementation(async (_, __, indexes) => {
+      server.songs = server.songs.filter((___, i) => !indexes.includes(i));
+    });
+    const app = await setup(() => ({
+      ...usePlaylistActions({ id: 'p', name: 'x', songCount: 4, duration: 400, entry: shown }),
+      notice: useNotice(),
+    }));
+    await act(() => app().removeMany([2, 3]));
+    expect(server.songs.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(app().notice).toBe('2 canciones quitadas');
+    await act(() => app().removeMany([]));
+    vi.mocked(getPlaylist).mockRejectedValueOnce(new Error('offline'));
+    await act(() => app().removeMany([0, 1]));
+    expect(app().notice).toMatch(/No se pudieron/);
+  });
+
+  it('asks before deleting the playlist', async () => {
+    const app = await setup(() => ({
+      ...usePlaylistActions({ id: 'p', name: 'Mix', songCount: 0, duration: 0 }),
+      ...useNavigation(),
+      notice: useNotice(),
+    }));
+    act(() => app().deleteAll());
+    expect(app().overlays).toEqual(['confirm']);
+    expect(app().subjects.confirm?.message).toContain('Mix');
+    expect(deletePlaylist).not.toHaveBeenCalled();
+    await act(async () => app().subjects.confirm?.onConfirm?.());
+    await waitFor(() => expect(app().notice).toBe('Playlist eliminada'));
+    expect(deletePlaylist).toHaveBeenCalledWith(SESSION, 'p');
+    vi.mocked(deletePlaylist).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => app().subjects.confirm?.onConfirm?.());
+    await waitFor(() => expect(app().notice).toMatch(/No se pudo eliminar/));
   });
 });
 
@@ -187,6 +244,118 @@ describe('loading data', () => {
     await waitFor(() => expect(app()).toMatchObject({ data: 4, failed: false }));
     act(() => invalidate('album'));
     expect(calls).toBe(4);
+  });
+
+  it('shows what was loaded before at once, and loads it again', async () => {
+    let calls = 0;
+    let answer!: (value: number) => void;
+    const load = () => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(calls);
+      return new Promise<number>((resolve) => (answer = resolve));
+    };
+    const first = await setup(() => useLoad('albums', load));
+    await waitFor(() => expect(first().data).toBe(1));
+    cleanup();
+    const again = await setup(() => useLoad('albums', load));
+    expect(again().data).toBe(1);
+    act(() => answer(2));
+    await waitFor(() => expect(again().data).toBe(2));
+    cleanup();
+    act(() => invalidate('albums'));
+    const after = await setup(() => useLoad('albums', load));
+    expect(after().data).toBeUndefined();
+    act(() => answer(3));
+    await waitFor(() => expect(after().data).toBe(3));
+  });
+
+  it('asks only once for what is already on its way, and forgets it all on logout', async () => {
+    let calls = 0;
+    const load = async () => {
+      calls += 1;
+      return calls;
+    };
+    const app = await setup(() => ({
+      one: useLoad('mix', load, { keep: true }).data,
+      other: useLoad('mix', load, { keep: true }).data,
+      logout: useAuth().logout,
+    }));
+    await waitFor(() => expect(app()).toMatchObject({ one: 1, other: 1 }));
+    act(() => app().logout());
+    cleanup();
+    const next = await setup(() => useLoad('mix', load, { keep: true }));
+    await waitFor(() => expect(next().data).toBe(2));
+  });
+
+  it('keeps what is different every time until another is asked for', async () => {
+    let calls = 0;
+    const load = async () => {
+      calls += 1;
+      return calls;
+    };
+    const first = await setup(() => useLoad('mix', load, { keep: true }));
+    await waitFor(() => expect(first().data).toBe(1));
+    cleanup();
+    const again = await setup(() => useLoad('mix', load, { keep: true }));
+    await act(async () => undefined);
+    expect(again().data).toBe(1);
+    act(() => invalidate('mix'));
+    await waitFor(() => expect(again().data).toBe(2));
+  });
+
+  it('finds what was typed when coming back to a view', async () => {
+    const first = await setup(() => useRemembered('albums', ''));
+    act(() => first()[1]('ada'));
+    expect(first()[0]).toBe('ada');
+    cleanup();
+    expect((await setup(() => useRemembered('albums', '')))()[0]).toBe('ada');
+    cleanup();
+    clearLoadCache();
+    expect((await setup(() => useRemembered('albums', '')))()[0]).toBe('');
+  });
+});
+
+describe('searching', () => {
+  it('waits for a pause while typing, and keeps the last matches meanwhile', async () => {
+    const app = await setup(useSearch);
+    expect(app()).toMatchObject({ matches: null, isLoading: false });
+    act(() => app().setText('fo'));
+    act(() => app().setText('fou '));
+    expect(app().isLoading).toBe(true);
+    await waitFor(() => expect(app().matches?.songs).toHaveLength(1));
+    expect(vi.mocked(search).mock.calls.map((call) => call[1])).toEqual(['fou']);
+    act(() => app().setText('found'));
+    expect(app()).toMatchObject({ isLoading: true, matchedQuery: 'fou' });
+    expect(app().matches).not.toBeNull();
+    act(() => app().setFilter('songs'));
+    act(() => app().setText(''));
+    expect(app()).toMatchObject({ matches: null, filter: 'all', isLoading: false });
+  });
+
+  it('can be tried again after a failure', async () => {
+    vi.mocked(search).mockRejectedValueOnce(new Error('offline'));
+    const app = await setup(useSearch);
+    act(() => app().setText('x'));
+    await waitFor(() => expect(app().failed).toBe(true));
+    act(() => app().retry());
+    await waitFor(() => expect(app().matches?.songs).toHaveLength(1));
+    expect(app().failed).toBe(false);
+  });
+});
+
+describe('a question before acting', () => {
+  it('keeps the sheet below when cancelled, and closes it too when confirmed', async () => {
+    const app = await setup(useNavigation);
+    act(() => app().openOverlay('edit'));
+    act(() => app().openConfirm({ title: '?', confirmLabel: 'Sí', alsoClose: 'edit' }));
+    expect(app().overlays).toEqual(['edit', 'confirm']);
+    act(() => app().closeOverlay('confirm'));
+    await waitFor(() => expect(app().overlays).toEqual(['edit']));
+    act(() => app().openConfirm({ title: '?', confirmLabel: 'Sí', alsoClose: 'edit' }));
+    act(() => app().closeOverlays(5));
+    await waitFor(() => expect(app().overlays).toEqual([]));
+    act(() => app().setShowLyrics(true));
+    expect(app().showLyrics).toBe(true);
   });
 });
 

@@ -3,6 +3,7 @@ import { clearSession, loadSavedSession, loginWithPassword, getSsoSession } from
 import { ping } from '../api/client';
 import type { Session } from '../domain/types';
 import { removeStored } from '../platform/storage';
+import { clearLoadCache } from './loadCache';
 import { RECENT_SEARCHES_KEY } from './storageKeys';
 
 interface AuthContextValue {
@@ -59,11 +60,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     const next = await loginWithPassword(username, password);
+    clearLoadCache();
     setSession(next);
   }, []);
 
   const logout = useCallback(() => {
     clearSession();
+    clearLoadCache();
     removeStored(RECENT_SEARCHES_KEY);
     setSession(null);
   }, []);

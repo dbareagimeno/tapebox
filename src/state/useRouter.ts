@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Route } from '../domain/types';
 
-export type Overlay = 'player' | 'queue' | 'menu' | 'picker' | 'edit' | 'sleep' | 'settings';
+export type Overlay =
+  'player' | 'queue' | 'menu' | 'picker' | 'edit' | 'sleep' | 'settings' | 'confirm';
 
 interface Entry {
   route: Route;
@@ -9,13 +10,19 @@ interface Entry {
   overlays: Overlay[];
   /** Entries behind this one that belong to the app. */
   depth: number;
+  /** How far down the view was when leaving it. */
+  scroll?: number;
+  /** Whether it was reached by going back or reloading, not by asking for it. */
+  isReturn?: boolean;
 }
 
 /** They are about something that is only in memory, so going forward cannot reopen them. */
-const TRANSIENT: Overlay[] = ['menu', 'picker', 'edit'];
+const TRANSIENT: Overlay[] = ['menu', 'picker', 'edit', 'confirm'];
 
 /** Browsers do not say that there is nowhere to go back to: they just do nothing. */
 const LEAVE_TIMEOUT_MS = 500;
+/** Frames to wait for a view that is still loading to be long enough to scroll back. */
+const SCROLL_ATTEMPTS = 20;
 
 const HOME: Entry = { route: { view: 'home' }, overlays: [], depth: 0 };
 
@@ -28,6 +35,41 @@ function sameRoute(a: Route, b: Route): boolean {
   return a.view === b.view && ('id' in a ? a.id : '') === ('id' in b ? b.id : '');
 }
 
+/** Going back to a sheet keeps it; going forward to a transient one does not bring it back. */
+function reopenable(overlays: Overlay[], open: Overlay[]): Overlay[] {
+  return overlays.filter((overlay) => !TRANSIENT.includes(overlay) || open.includes(overlay));
+}
+
+/** Goes back to where the view was, waiting a little for it to be long enough. */
+function scrollBack(top: number, attempts: number, isWanted: () => boolean): void {
+  if (!isWanted()) return;
+  window.scrollTo({ top });
+  if (attempts > 0 && Math.abs(window.scrollY - top) > 1) {
+    window.requestAnimationFrame(() => scrollBack(top, attempts - 1, isWanted));
+  }
+}
+
+/** Puts each view back where it was, once it is on screen again. */
+function useScrollBack(entry: Entry) {
+  const topRef = useRef<number | null>(null);
+  /** Changes with every move, so an old wait to scroll stops. */
+  const moveRef = useRef(0);
+
+  useLayoutEffect(() => {
+    const top = topRef.current;
+    if (top === null) return;
+    topRef.current = null;
+    const move = moveRef.current;
+    scrollBack(top, SCROLL_ATTEMPTS, () => moveRef.current === move);
+  }, [entry]);
+
+  /** To be called before changing the entry, with where to scroll, if anywhere. */
+  return useCallback((top: number | null) => {
+    moveRef.current += 1;
+    topRef.current = top;
+  }, []);
+}
+
 /**
  * Keeps route and open sheets in `window.history`, so the Android back button
  * and the iOS swipe go one step back instead of leaving the app (and stopping
@@ -36,7 +78,7 @@ function sameRoute(a: Route, b: Route): boolean {
 export function useRouter() {
   const [entry, setEntry] = useState<Entry>(() => {
     // After a reload keep the view, but not the sheets
-    const restored = { ...readEntry(window.history.state), overlays: [] };
+    const restored = { ...readEntry(window.history.state), overlays: [], isReturn: true };
     window.history.replaceState({ tapebox: restored }, '');
     return restored;
   });
@@ -44,15 +86,20 @@ export function useRouter() {
   // history.back() is asynchronous: ignore further steps until it lands
   const leavingRef = useRef(false);
   const leaveTimerRef = useRef<number | undefined>(undefined);
+  const scrollTo = useScrollBack(entry);
 
   useEffect(() => {
+    // The app puts each view back where it was itself
+    window.history.scrollRestoration = 'manual';
     const onPopState = (e: PopStateEvent) => {
       leavingRef.current = false;
       window.clearTimeout(leaveTimerRef.current);
-      const entry = readEntry(e.state);
-      const overlays = entry.overlays.filter((overlay) => !TRANSIENT.includes(overlay));
-      entryRef.current = { ...entry, overlays };
-      if (overlays.length < entry.overlays.length) {
+      const landed = readEntry(e.state);
+      const overlays = reopenable(landed.overlays, entryRef.current.overlays);
+      const isOtherView = !sameRoute(entryRef.current.route, landed.route);
+      scrollTo(isOtherView ? (landed.scroll ?? 0) : null);
+      entryRef.current = { ...landed, overlays, isReturn: true };
+      if (overlays.length < landed.overlays.length) {
         window.history.replaceState({ tapebox: entryRef.current }, '');
       }
       setEntry(entryRef.current);
@@ -62,13 +109,22 @@ export function useRouter() {
       window.clearTimeout(leaveTimerRef.current);
       window.removeEventListener('popstate', onPopState);
     };
-  }, []);
+  }, [scrollTo]);
 
-  const write = useCallback((next: Entry, replace: boolean) => {
-    entryRef.current = next;
-    window.history[replace ? 'replaceState' : 'pushState']({ tapebox: next }, '');
-    setEntry(next);
-  }, []);
+  const write = useCallback(
+    (next: Entry, replace: boolean) => {
+      if (!replace) {
+        // Remembered in the entry being left, to come back to the same place
+        const scroll = window.scrollY;
+        window.history.replaceState({ tapebox: { ...entryRef.current, scroll } }, '');
+      }
+      scrollTo(null);
+      entryRef.current = next;
+      window.history[replace ? 'replaceState' : 'pushState']({ tapebox: next }, '');
+      setEntry(next);
+    },
+    [scrollTo],
+  );
 
   const leave = useCallback(
     (steps: number) => {
@@ -77,11 +133,9 @@ export function useRouter() {
       leaveTimerRef.current = window.setTimeout(() => {
         // The history was cut short: do by hand what going back would have done
         leavingRef.current = false;
-        const { route, overlays } = entryRef.current;
-        write(
-          overlays.length > 0 ? { route, overlays: overlays.slice(0, -steps), depth: 0 } : HOME,
-          true,
-        );
+        const { current } = entryRef;
+        const overlays = current.overlays.slice(0, -steps);
+        write(current.overlays.length > 0 ? { ...current, overlays, depth: 0 } : HOME, true);
       }, LEAVE_TIMEOUT_MS);
       window.history.go(-steps);
     },
@@ -108,12 +162,12 @@ export function useRouter() {
 
   const openOverlay = useCallback(
     (overlay: Overlay) => {
-      const { route, overlays, depth } = entryRef.current;
+      const { overlays, depth } = entryRef.current;
       if (leavingRef.current || overlays.includes(overlay)) return;
+      const next = { ...entryRef.current, overlays: [...overlays, overlay], depth: depth + 1 };
       // A menu is replaced by the sheet it opens
-      const replace = overlays.at(-1) === 'menu';
-      const below = replace ? overlays.slice(0, -1) : overlays;
-      write({ route, overlays: [...below, overlay], depth: replace ? depth : depth + 1 }, replace);
+      if (overlays.at(-1) !== 'menu') write(next, false);
+      else write({ ...next, overlays: [...overlays.slice(0, -1), overlay], depth }, true);
     },
     [write],
   );
@@ -127,18 +181,27 @@ export function useRouter() {
     [leave],
   );
 
+  /** Closes that many sheets from the top. */
+  const closeOverlays = useCallback(
+    (count: number) => leave(Math.min(count, entryRef.current.overlays.length)),
+    [leave],
+  );
+
   const closeAllOverlays = useCallback(() => leave(entryRef.current.overlays.length), [leave]);
 
   return useMemo(
     () => ({
       route: entry.route,
       overlays: entry.overlays,
+      /** Whether the view was opened before, instead of just now by asking for it. */
+      isReturn: entry.isReturn ?? false,
       navigate,
       goBack,
       openOverlay,
       closeOverlay,
+      closeOverlays,
       closeAllOverlays,
     }),
-    [entry, navigate, goBack, openOverlay, closeOverlay, closeAllOverlays],
+    [entry, navigate, goBack, openOverlay, closeOverlay, closeOverlays, closeAllOverlays],
   );
 }

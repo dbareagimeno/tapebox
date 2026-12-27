@@ -30,12 +30,13 @@ export async function addSongs(
   await mutate(session, 'updatePlaylist', { playlistId, songIdToAdd: songIds });
 }
 
-export async function removeSongAt(
+/** Removes the songs at those positions, all at once. */
+export async function removeSongsAt(
   session: Session,
   playlistId: string,
-  index: number,
+  indexes: number[],
 ): Promise<void> {
-  await mutate(session, 'updatePlaylist', { playlistId, songIndexToRemove: index });
+  await mutate(session, 'updatePlaylist', { playlistId, songIndexToRemove: indexes });
 }
 
 export interface PlaylistDetails {

@@ -1,10 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Playlist, Session } from '../domain/types';
 import { ping } from './client';
-import { getAllAlbums, getArtistSongs, setStarred } from './library';
-import { prepareStream, scrobble, streamUrl } from './media';
+import {
+  getAllAlbums,
+  getArtistInfo,
+  getArtistRadio,
+  getArtistSongs,
+  getRandomSongs,
+  getSongRadio,
+  getTopSongs,
+  setStarred,
+} from './library';
+import { getLyrics, prepareStream, scrobble, streamUrl } from './media';
 import { getRemoteQueue, saveRemoteQueue } from './playQueue';
-import { addSongs, replaceSongs } from './playlists';
+import { addSongs, removeSongsAt, replaceSongs } from './playlists';
 
 const SESSION: Session = {
   username: 'alice',
@@ -88,14 +97,91 @@ it('collects the songs of an artist from the oldest album', async () => {
   expect((await getArtistSongs(SESSION, 'x')).map((s) => s.id)).toEqual(['old-1', 'new-1']);
 });
 
-it('stars songs and albums', async () => {
+it('stars songs, albums and artists', async () => {
   const calls = server();
   await setStarred(SESSION, 'song', '1', true);
   await setStarred(SESSION, 'album', '2', false);
+  await setStarred(SESSION, 'artist', '3', true);
   expect(calls[0]).toMatchObject({ endpoint: 'star' });
   expect(calls[0]!.params.get('id')).toBe('1');
   expect(calls[1]).toMatchObject({ endpoint: 'unstar' });
   expect(calls[1]!.params.get('albumId')).toBe('2');
+  expect(calls[2]!.params.get('artistId')).toBe('3');
+});
+
+it('removes several songs of a playlist at once', async () => {
+  const calls = server();
+  await removeSongsAt(SESSION, 'p', [3, 1]);
+  expect(calls[0]!.params.getAll('songIndexToRemove')).toEqual(['3', '1']);
+});
+
+it('asks for songs to discover', async () => {
+  const calls = server(({ endpoint }) => {
+    if (endpoint === 'getRandomSongs') return { randomSongs: { song: [song('r')] } };
+    if (endpoint === 'getTopSongs') return { topSongs: { song: [song('t')] } };
+    return {
+      artistInfo2: {
+        similarArtist: [
+          { id: 'a', name: 'A' },
+          { id: '', name: 'Gone' },
+        ],
+      },
+    };
+  });
+  expect(await getRandomSongs(SESSION, 5)).toEqual([song('r')]);
+  expect(await getTopSongs(SESSION, 'Ada')).toEqual([song('t')]);
+  expect((await getArtistInfo(SESSION, 'x')).similarArtists.map((a) => a.id)).toEqual(['a']);
+  expect(calls.map((c) => c.endpoint)).toEqual(['getRandomSongs', 'getTopSongs', 'getArtistInfo2']);
+  expect(calls[1]!.params.get('artist')).toBe('Ada');
+  server(() => ({}));
+  expect(await getRandomSongs(SESSION)).toEqual([]);
+  expect(await getTopSongs(SESSION, 'Ada')).toEqual([]);
+  expect((await getArtistInfo(SESSION, 'x')).similarArtists).toEqual([]);
+});
+
+it('starts a radio with similar songs, or something else when there are none', async () => {
+  let similar = [song('seed'), song('b')];
+  server(({ endpoint }) => {
+    if (endpoint === 'getSimilarSongs2') return { similarSongs2: { song: similar } };
+    if (endpoint === 'getRandomSongs') return { randomSongs: { song: [song('r')] } };
+    if (endpoint === 'getArtist') return { artist: { album: [{ id: 'x' }] } };
+    return { album: { song: [song('own')] } };
+  });
+  const seed = song('seed');
+  expect((await getSongRadio(SESSION, seed)).map((s) => s.id)).toEqual(['seed', 'b']);
+  expect((await getArtistRadio(SESSION, 'a')).map((s) => s.id)).toEqual(['seed', 'b']);
+  similar = [];
+  expect((await getSongRadio(SESSION, seed)).map((s) => s.id)).toEqual(['seed', 'r']);
+  expect((await getArtistRadio(SESSION, 'a')).map((s) => s.id)).toEqual(['own']);
+  server(({ endpoint }) =>
+    endpoint === 'getSimilarSongs2'
+      ? new Response('', { status: 500 })
+      : { randomSongs: { song: [song('r')] } },
+  );
+  expect((await getSongRadio(SESSION, seed)).map((s) => s.id)).toEqual(['seed', 'r']);
+  server(() => ({}));
+  expect(await getSongRadio(SESSION, seed)).toEqual([seed]);
+});
+
+it('finds the lyrics in the file, or asks for them by artist and title', async () => {
+  const seed = { ...song('1'), artist: 'Ada', title: 'Alpha' };
+  let structured: unknown[] = [{ synced: true, line: [{ start: 1000, value: 'Hi' }] }];
+  const calls = server(({ endpoint }) =>
+    endpoint === 'getLyricsBySongId'
+      ? { lyricsList: { structuredLyrics: structured } }
+      : { lyrics: { value: 'Plain' } },
+  );
+  expect(await getLyrics(SESSION, seed)).toEqual({
+    synced: true,
+    lines: [{ time: 1, text: 'Hi' }],
+  });
+  structured = [];
+  expect((await getLyrics(SESSION, seed))?.lines[0]?.text).toBe('Plain');
+  expect(calls[2]!.params.get('title')).toBe('Alpha');
+  server(({ endpoint }) =>
+    endpoint === 'getLyricsBySongId' ? new Response('', { status: 404 }) : {},
+  );
+  expect(await getLyrics(SESSION, seed)).toBeNull();
 });
 
 it('saves and restores the playback', async () => {

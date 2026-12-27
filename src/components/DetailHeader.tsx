@@ -3,7 +3,7 @@ import { ArrowLeft, Play, Shuffle } from 'lucide-react';
 import type { Song } from '../domain/types';
 import { useNavigation } from '../state/NavigationContext';
 import { usePlayerEngine } from '../state/PlayerContext';
-import { CoverArt } from './CoverArt';
+import { CoverArt, CoverBackdrop } from './CoverArt';
 
 interface DetailHeaderProps {
   coverArt: string | undefined;
@@ -33,7 +33,8 @@ export function DetailHeader({
   const isDisabled = !songs?.length;
 
   return (
-    <div className="bg-gradient-to-b from-[#2b302d] via-[#171918] to-bg px-4 pt-3 pb-5">
+    <div className="relative isolate overflow-hidden bg-gradient-to-b from-[#2b302d] via-[#171918] to-bg px-4 pt-3 pb-5">
+      <CoverBackdrop coverArt={coverArt} />
       <div className="flex items-center justify-between">
         <button
           type="button"

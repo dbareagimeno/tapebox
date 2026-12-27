@@ -1,62 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { History, Loader2, Search, X } from 'lucide-react';
-import { search, type Matches } from '../api/library';
+import type { Matches } from '../api/library';
+import { AccountButton } from '../components/AccountButton';
 import { AlbumCard, ArtistRow, GRID } from '../components/Cards';
+import { Chips } from '../components/Chips';
 import { LoadError } from '../components/LoadStatus';
 import { SongList } from '../components/SongList';
-import { useAuth } from '../state/AuthContext';
+import { useNavigation } from '../state/NavigationContext';
 import { usePlayerEngine } from '../state/PlayerContext';
 import { useRecentSearches } from '../state/useRecentSearches';
+import type { SearchFilter, useSearch } from '../state/useSearch';
 
-const TYPING_PAUSE_MS = 220;
-
-interface SearchState {
-  /** Text and attempt the result belongs to. */
-  key: string;
-  query: string;
-  matches: Matches | null;
-}
-
-/** Searches while typing, ignoring whatever is no longer wanted. */
-function useSearch(query: string) {
-  const { session } = useAuth();
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<SearchState | null>(null);
-  const key = `${attempt}:${query}`;
-
-  useEffect(() => {
-    if (!session || !query) return undefined;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      search(session, query, controller.signal)
-        .then((matches) => setState({ key, query, matches }))
-        .catch(() => {
-          if (!controller.signal.aborted) setState({ key, query, matches: null });
-        });
-    }, TYPING_PAUSE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [session, query, key]);
-
-  const isDone = state?.key === key;
-  return {
-    // The previous matches stay on screen while the new ones load
-    matches: query ? (state?.matches ?? null) : null,
-    matchedQuery: state?.query ?? '',
-    isLoading: Boolean(query) && !isDone,
-    failed: isDone && state.matches === null,
-    retry: () => setAttempt((n) => n + 1),
-  };
-}
+const FILTERS: { id: SearchFilter; label: string }[] = [
+  { id: 'all', label: 'Todo' },
+  { id: 'songs', label: 'Canciones' },
+  { id: 'albums', label: 'Álbumes' },
+  { id: 'artists', label: 'Artistas' },
+];
+/** Songs shown among everything else, so albums and artists are not far below. */
+const FEW_SONGS = 5;
 
 function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { route, isReturn } = useNavigation();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Each time it is asked for, even from here. Not when coming back from a
+  // result: the keyboard of the phone would cover the others.
+  useEffect(() => {
+    if (!isReturn) inputRef.current?.focus({ preventScroll: true });
+  }, [route, isReturn]);
+
   return (
     <div className="sticky top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-10 mb-5">
       <div className="relative flex items-center">
         <Search className="pointer-events-none absolute left-3.5 h-5 w-5 text-bg" />
         <input
+          ref={inputRef}
           type="search"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -124,19 +102,40 @@ function RecentSearches({
   );
 }
 
-function Results({ matches }: { matches: Matches }) {
+interface ResultsProps {
+  matches: Matches;
+  filter: SearchFilter;
+  onFilter: (filter: SearchFilter) => void;
+  /** Using a result is what makes a search worth remembering. */
+  onUse: () => void;
+}
+
+function Results({ matches, filter, onFilter, onUse }: ResultsProps) {
   const { playQueue } = usePlayerEngine();
   const { songs, albums, artists } = matches;
+  const isShown = (kind: SearchFilter) => filter === 'all' || filter === kind;
+  const shownSongs = filter === 'all' ? songs.slice(0, FEW_SONGS) : songs;
   return (
     <div className="space-y-6">
-      {songs.length > 0 && (
+      {isShown('songs') && songs.length > 0 && (
         <section className="-mx-4">
           <h2 className="px-4 text-lg font-bold">Canciones</h2>
-          <SongList songs={songs} onPlay={(index) => playQueue(songs, index)} />
+          <div onClickCapture={onUse}>
+            <SongList songs={shownSongs} onPlay={(index) => playQueue(songs, index)} />
+          </div>
+          {shownSongs.length < songs.length && (
+            <button
+              type="button"
+              onClick={() => onFilter('songs')}
+              className="px-4 py-2 text-sm font-semibold text-muted hover:text-white"
+            >
+              Ver todas las canciones ({songs.length})
+            </button>
+          )}
         </section>
       )}
-      {albums.length > 0 && (
-        <section>
+      {isShown('albums') && albums.length > 0 && (
+        <section onClickCapture={onUse}>
           <h2 className="mb-3 text-lg font-bold">Álbumes</h2>
           <div className={GRID}>
             {albums.map((album) => (
@@ -145,8 +144,8 @@ function Results({ matches }: { matches: Matches }) {
           </div>
         </section>
       )}
-      {artists.length > 0 && (
-        <section>
+      {isShown('artists') && artists.length > 0 && (
+        <section onClickCapture={onUse}>
           <h2 className="mb-3 text-lg font-bold">Artistas</h2>
           {artists.map((artist) => (
             <ArtistRow key={artist.id} artist={artist} />
@@ -157,38 +156,40 @@ function Results({ matches }: { matches: Matches }) {
   );
 }
 
-const isEmpty = ({ songs, albums, artists }: Matches) =>
-  songs.length + albums.length + artists.length === 0;
-
-interface SearchViewProps {
-  text: string;
-  onTextChange: (text: string) => void;
+function isEmpty({ songs, albums, artists }: Matches, filter: SearchFilter): boolean {
+  if (filter === 'all') return songs.length + albums.length + artists.length === 0;
+  return { songs, albums, artists }[filter].length === 0;
 }
 
-export function SearchView({ text, onTextChange }: SearchViewProps) {
-  const query = text.trim();
-  const { matches, matchedQuery, isLoading, failed, retry } = useSearch(query);
+export function SearchView({ search }: { search: ReturnType<typeof useSearch> }) {
+  const { text, setText, query, filter, setFilter, matches, isLoading } = search;
   const { recent, remember, forgetAll } = useRecentSearches();
 
   return (
     <div className="mx-auto max-w-4xl px-4 pt-4 pb-8">
-      <h1 className="mb-4 pt-1 text-2xl font-bold tracking-tight">Buscar</h1>
-      <SearchBox value={text} onChange={onTextChange} />
-      {!query && <RecentSearches recent={recent} onPick={onTextChange} onForget={forgetAll} />}
+      <header className="mb-4 flex items-center justify-between pt-1">
+        <h1 className="text-2xl font-bold tracking-tight">Buscar</h1>
+        <AccountButton />
+      </header>
+      <SearchBox value={text} onChange={setText} />
+      {!query && <RecentSearches recent={recent} onPick={setText} onForget={forgetAll} />}
+      {matches && <Chips options={FILTERS} selected={filter} onSelect={setFilter} />}
       {isLoading && (
         <div className="flex justify-center py-8 text-muted">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       )}
-      {failed && <LoadError onRetry={retry} />}
-      {matches && !isLoading && isEmpty(matches) && (
+      {search.failed && <LoadError onRetry={search.retry} />}
+      {matches && !isLoading && isEmpty(matches, filter) && (
         <p className="py-12 text-center text-sm text-muted">Sin resultados para «{query}».</p>
       )}
       {matches && (
-        // Using a result is what makes a search worth remembering
-        <div onClickCapture={() => remember(matchedQuery)}>
-          <Results matches={matches} />
-        </div>
+        <Results
+          matches={matches}
+          filter={filter}
+          onFilter={setFilter}
+          onUse={() => remember(search.matchedQuery)}
+        />
       )}
     </div>
   );

@@ -27,6 +27,12 @@ export async function openFullPlayer(page: Page): Promise<void> {
   await expect(sheet(page, 'Ahora sonando')).toBeVisible();
 }
 
+export async function logout(page: Page): Promise<void> {
+  await button(page, 'Inicio').click();
+  await button(page, 'Ajustes').click();
+  await button(sheet(page, 'Ajustes'), 'Cerrar sesión').click();
+}
+
 /** Selects every song of the open album and adds them to a new playlist. */
 export async function createPlaylist(page: Page, album: string, name: string): Promise<void> {
   await openAlbum(page, album);
@@ -53,6 +59,7 @@ export async function titles(scope: Locator): Promise<string[]> {
 
 /** Drags with the mouse in small steps, as the list reacts while moving. */
 export async function drag(page: Page, from: Locator, to: Locator): Promise<void> {
+  await from.hover(); // waits for the sheet to stop moving
   const start = await from.boundingBox();
   const end = await to.boundingBox();
   if (!start || !end) throw new Error('Nothing to drag');

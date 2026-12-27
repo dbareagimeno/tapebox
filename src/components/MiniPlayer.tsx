@@ -1,4 +1,4 @@
-import { ListMusic, Moon } from 'lucide-react';
+import { ListMusic, MicVocal, Moon } from 'lucide-react';
 import { formatTime } from '../domain/format';
 import type { Song } from '../domain/types';
 import { useNavigation } from '../state/NavigationContext';
@@ -7,6 +7,7 @@ import { CoverArt } from './CoverArt';
 import { FavoriteButton } from './FavoriteButton';
 import { PlayButton, SeekSlider, Transport } from './PlayerControls';
 import { VolumeControl } from './VolumeControl';
+import { useSwipe } from './useSwipe';
 
 function SongSummary({ song, className }: { song: Song; className: string }) {
   const { openOverlay } = useNavigation();
@@ -33,14 +34,17 @@ function SongSummary({ song, className }: { song: Song; className: string }) {
   );
 }
 
-/** Floats above the bottom navigation. */
+/** Floats above the bottom navigation. Swiping it sideways changes the song. */
 function MobileBar({ song }: { song: Song }) {
+  const { next, prev } = usePlayer();
   const { currentTime, duration } = usePlaybackProgress();
+  const swipe = useSwipe({ onLeft: next, onRight: prev });
   const percent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   return (
     <div
-      className="fixed right-2 left-2 z-30 overflow-hidden rounded-xl border border-white/10 bg-surface-hover/95 shadow-xl shadow-black/50 backdrop-blur-lg md:hidden"
+      className="fixed right-2 left-2 z-30 touch-pan-y overflow-hidden rounded-xl border border-white/10 bg-surface-hover/95 shadow-xl shadow-black/50 backdrop-blur-lg md:hidden"
       style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom, 0px) + 0.35rem)' }}
+      {...swipe}
     >
       <div className="flex items-center gap-3 px-2.5 py-2">
         <SongSummary song={song} className="flex-1" />
@@ -58,7 +62,7 @@ function MobileBar({ song }: { song: Song }) {
 }
 
 function DesktopBar({ song }: { song: Song }) {
-  const { openOverlay } = useNavigation();
+  const { openOverlay, setShowLyrics } = useNavigation();
   const { sleep } = usePlayer();
   const { currentTime, duration } = usePlaybackProgress();
   return (
@@ -76,6 +80,17 @@ function DesktopBar({ song }: { song: Song }) {
 
       <div className="flex w-72 items-center justify-end">
         <FavoriteButton kind="song" id={song.id} />
+        <button
+          type="button"
+          onClick={() => {
+            setShowLyrics(true);
+            openOverlay('player');
+          }}
+          aria-label="Letra"
+          className="p-2 text-muted transition hover:text-white"
+        >
+          <MicVocal className="h-5 w-5" />
+        </button>
         <button
           type="button"
           onClick={() => openOverlay('sleep')}
