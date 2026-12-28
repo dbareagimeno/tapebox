@@ -3,21 +3,21 @@ import { Disc3 } from 'lucide-react';
 import { coverArtUrl } from '../api/media';
 import { useAuth } from '../state/AuthContext';
 
+/**
+ * Rows, cards and the player. Each size is another download, and another image
+ * in memory, so there are only these.
+ */
+type CoverSize = 120 | 300 | 600;
+
 interface CoverArtProps {
   id?: string;
   alt: string;
-  size?: number;
+  size: CoverSize;
   className?: string;
   rounded?: string;
 }
 
-export function CoverArt({
-  id,
-  alt,
-  size = 500,
-  className = '',
-  rounded = 'rounded-md',
-}: CoverArtProps) {
+export function CoverArt({ id, alt, size, className = '', rounded = 'rounded-md' }: CoverArtProps) {
   const { session } = useAuth();
   const [failedId, setFailedId] = useState<string | null>(null);
 
@@ -55,13 +55,16 @@ export function CoverBackdrop({ coverArt }: { coverArt: string | undefined }) {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       {/* The small size, already loaded for the lists and the mini player */}
-      <CoverArt
-        id={coverArt}
-        alt=""
-        size={120}
-        rounded="rounded-none"
-        className="h-full w-full scale-125 opacity-40 blur-3xl"
-      />
+      {/* Twice the blur past each edge, where it would fade */}
+      <div className="absolute -inset-12">
+        <CoverArt
+          id={coverArt}
+          alt=""
+          size={120}
+          rounded="rounded-none"
+          className="h-full w-full opacity-40 blur-xl"
+        />
+      </div>
       <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-bg/60 to-bg" />
     </div>
   );

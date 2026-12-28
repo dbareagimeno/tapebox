@@ -63,7 +63,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navegación principal"
-      className="safe-bottom fixed right-0 bottom-0 left-0 z-30 border-t border-white/5 bg-bg/95 backdrop-blur-md md:hidden"
+      className="safe-bottom fixed right-0 bottom-0 left-0 z-30 border-t border-white/5 bg-bg/95 md:hidden"
     >
       <div className="flex h-16 items-center justify-around">
         {ITEMS.map(({ id, label, icon: Icon, route }) => {

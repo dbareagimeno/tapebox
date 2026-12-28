@@ -51,7 +51,7 @@ export function DetailHeader({
         <CoverArt
           id={coverArt}
           alt={title}
-          size={600}
+          size={300}
           rounded={roundCover ? 'rounded-full' : 'rounded-lg'}
           className="mx-auto h-48 w-48 shrink-0 shadow-2xl shadow-black/60 sm:mx-0"
         />

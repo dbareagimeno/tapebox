@@ -22,16 +22,16 @@ rule is wrong, change it in its own commit and say why.
 
 Each layer can only import those above it (`.dependency-cruiser.js`).
 
-| Folder           | Contents                                                                     |
-| ---------------- | ---------------------------------------------------------------------------- |
-| `src/domain`     | Types and pure functions. No browser, no clock, no React.                    |
-| `src/platform`   | The only place that touches `localStorage`, `mediaSession` or `connection`.  |
-| `src/api`        | The only place with `fetch`. One function per thing the server can do.       |
-| `src/player`     | Playback and queue, without React. Gets the server through `PlayerServices`. |
-| `src/state`      | React contexts and hooks that connect all of the above.                      |
-| `src/components` | Pieces of interface.                                                         |
-| `src/views`      | Whole screens.                                                               |
-| `src/app`        | Entry point, providers and which sheet is open.                              |
+| Folder           | Contents                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `src/domain`     | Types and pure functions. No browser, no clock, no React.                                 |
+| `src/platform`   | The only place that touches `localStorage`, `mediaSession`, `matchMedia` or `connection`. |
+| `src/api`        | The only place with `fetch`. One function per thing the server can do.                    |
+| `src/player`     | Playback and queue, without React. Gets the server through `PlayerServices`.              |
+| `src/state`      | React contexts and hooks that connect all of the above.                                   |
+| `src/components` | Pieces of interface.                                                                      |
+| `src/views`      | Whole screens.                                                                            |
+| `src/app`        | Entry point, providers and which sheet is open.                                           |
 
 `architecture/architecture.test.ts` breaks every rule on purpose to prove that
 it still catches something. A new rule needs its violation there.

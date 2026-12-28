@@ -8,7 +8,8 @@ export interface MediaControls {
   seek: (time: number) => void;
 }
 
-const ARTWORK_SIZES = [96, 192, 256, 512];
+/** Those of `CoverArt`, so the covers are already loaded. */
+const ARTWORK_SIZES = [120, 300, 600];
 
 const session = (): MediaSession | null =>
   'mediaSession' in navigator ? navigator.mediaSession : null;

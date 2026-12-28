@@ -63,7 +63,7 @@ function Artwork({ song, onClose }: { song: Song; onClose: () => void }) {
         key={song.id}
         id={song.coverArt}
         alt={song.title}
-        size={800}
+        size={600}
         rounded="rounded-xl"
         className="aspect-square w-[min(100cqw,100cqh,340px)] shadow-2xl shadow-black/70 motion-safe:animate-pop-in"
       />

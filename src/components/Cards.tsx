@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { MoreVertical, Play } from 'lucide-react';
 import { getAlbum } from '../api/library';
 import { getPlaylist } from '../api/playlists';
@@ -31,17 +38,36 @@ interface Playable {
 /** Long enough to tell a card that is looked at from one the mouse passes over. */
 const HOVER_MS = 120;
 
-/** Whether the mouse or the keyboard has rested on something, for good. */
+/** Whether the mouse has rested on something, or the keyboard is in it. */
 function useAttention() {
   const [hasAttention, setHasAttention] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const isHovered = useRef(false);
   const stop = () => window.clearTimeout(timer.current);
   useEffect(() => stop, []);
   const start = () => {
     stop();
     timer.current = window.setTimeout(() => setHasAttention(true), HOVER_MS);
   };
-  return { hasAttention, handlers: { onMouseEnter: start, onMouseLeave: stop, onFocus: start } };
+  const end = () => {
+    stop();
+    setHasAttention(false);
+  };
+  const handlers = {
+    onMouseEnter: () => {
+      isHovered.current = true;
+      start();
+    },
+    onMouseLeave: ({ currentTarget }: MouseEvent) => {
+      isHovered.current = false;
+      if (!currentTarget.contains(document.activeElement)) end();
+    },
+    onFocus: start,
+    onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => {
+      if (!isHovered.current && !currentTarget.contains(relatedTarget)) end();
+    },
+  };
+  return { hasAttention, handlers };
 }
 
 /**
@@ -82,12 +108,12 @@ function Card({ coverArt, title, subtitle, onClick, action, playable, round }: C
   const { hasAttention, handlers } = useAttention();
   const pad = action ? 'pr-7' : '';
   return (
-    <div className="group relative min-w-0">
-      <button type="button" onClick={onClick} className="block w-full text-left" {...handlers}>
+    <div className="group relative min-w-0" {...handlers}>
+      <button type="button" onClick={onClick} className="block w-full text-left">
         <CoverArt
           id={coverArt}
           alt=""
-          size={400}
+          size={300}
           rounded={round ? 'rounded-full' : 'rounded-lg'}
           className="aspect-square w-full shadow-md shadow-black/40 transition-transform group-hover:scale-[1.02]"
         />
@@ -194,7 +220,7 @@ function MediaRow({
       <CoverArt
         id={coverArt}
         alt=""
-        size={160}
+        size={120}
         rounded={round ? 'rounded-full' : 'rounded-lg'}
         className="h-14 w-14 shrink-0"
       />

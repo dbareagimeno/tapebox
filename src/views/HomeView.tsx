@@ -117,7 +117,7 @@ function QuickAccess({ albums }: { albums: Album[] }) {
           <CoverArt
             id={album.coverArt}
             alt=""
-            size={160}
+            size={120}
             rounded="rounded-none"
             className="h-14 w-14 shrink-0"
           />

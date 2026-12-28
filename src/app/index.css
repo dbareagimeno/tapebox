@@ -58,6 +58,26 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/*
+ * iOS 26 blurs the top edge of standalone web apps unless a fixed, opaque,
+ * full-width element taller than 10px sits behind the status bar.
+ */
+#status-strip {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  #status-strip {
+    display: block;
+    position: fixed;
+    z-index: 25;
+    inset: 0 0 auto;
+    height: max(12px, env(safe-area-inset-top));
+    background: var(--color-bg);
+    pointer-events: none;
+  }
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

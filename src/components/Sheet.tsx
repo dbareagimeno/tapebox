@@ -38,7 +38,7 @@ export function Sheet({ title, onClose, actions, header, children }: SheetProps)
         tabIndex={-1}
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-black/70 backdrop-blur-[2px] motion-safe:animate-fade-in"
+        className="absolute inset-0 cursor-default bg-black/70 motion-safe:animate-fade-in"
       />
       <div
         ref={panelRef}

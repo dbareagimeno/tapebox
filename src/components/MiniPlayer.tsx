@@ -3,6 +3,7 @@ import { formatTime } from '../domain/format';
 import type { Song } from '../domain/types';
 import { useNavigation } from '../state/NavigationContext';
 import { usePlaybackProgress, usePlayer } from '../state/PlayerContext';
+import { useIsDesktop } from '../state/useIsDesktop';
 import { CoverArt } from './CoverArt';
 import { FavoriteButton } from './FavoriteButton';
 import { PlayButton, SeekSlider, Transport } from './PlayerControls';
@@ -42,7 +43,7 @@ function MobileBar({ song }: { song: Song }) {
   const percent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   return (
     <div
-      className="fixed right-2 left-2 z-30 touch-pan-y overflow-hidden rounded-xl border border-white/10 bg-surface-hover/95 shadow-xl shadow-black/50 backdrop-blur-lg md:hidden"
+      className="fixed right-2 left-2 z-30 touch-pan-y overflow-hidden rounded-xl border border-white/10 bg-surface-hover/95 shadow-xl shadow-black/50"
       style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom, 0px) + 0.35rem)' }}
       {...swipe}
     >
@@ -61,21 +62,28 @@ function MobileBar({ song }: { song: Song }) {
   );
 }
 
+/** Apart, as it is the only thing in the bar that changes several times a second. */
+function DesktopProgress() {
+  const { currentTime, duration } = usePlaybackProgress();
+  return (
+    <div className="flex w-full items-center gap-2 text-[11px] text-muted tabular-nums">
+      <span className="w-9 text-right">{formatTime(currentTime)}</span>
+      <SeekSlider className="flex-1" />
+      <span className="w-9">{formatTime(duration)}</span>
+    </div>
+  );
+}
+
 function DesktopBar({ song }: { song: Song }) {
   const { openOverlay, setShowLyrics } = useNavigation();
   const { sleep } = usePlayer();
-  const { currentTime, duration } = usePlaybackProgress();
   return (
-    <div className="fixed right-0 bottom-0 left-0 z-30 hidden h-20 items-center justify-between gap-4 border-t border-white/10 bg-bg/95 px-4 backdrop-blur-md md:flex">
+    <div className="fixed right-0 bottom-0 left-0 z-30 flex h-20 items-center justify-between gap-4 border-t border-white/10 bg-bg/95 px-4">
       <SongSummary song={song} className="w-72 transition hover:opacity-90" />
 
       <div className="flex max-w-xl flex-1 flex-col gap-1">
         <Transport size="small" />
-        <div className="flex w-full items-center gap-2 text-[11px] text-muted tabular-nums">
-          <span className="w-9 text-right">{formatTime(currentTime)}</span>
-          <SeekSlider className="flex-1" />
-          <span className="w-9">{formatTime(duration)}</span>
-        </div>
+        <DesktopProgress />
       </div>
 
       <div className="flex w-72 items-center justify-end">
@@ -115,11 +123,7 @@ function DesktopBar({ song }: { song: Song }) {
 
 export function MiniPlayer() {
   const { currentSong } = usePlayer();
+  const isDesktop = useIsDesktop();
   if (!currentSong) return null;
-  return (
-    <>
-      <MobileBar song={currentSong} />
-      <DesktopBar song={currentSong} />
-    </>
-  );
+  return isDesktop ? <DesktopBar song={currentSong} /> : <MobileBar song={currentSong} />;
 }
