@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = env.VITE_NAVIDROME_URL ?? 'http://localhost:4533';
+  const requestsTarget = env.VITE_REQUESTS_URL ?? 'http://127.0.0.1:8765';
 
   return {
     plugins: [react(), tailwindcss()],
@@ -33,6 +34,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/rest': { target, changeOrigin: true },
         '/auth': { target, changeOrigin: true },
+        '/api/v1': { target: requestsTarget, changeOrigin: true },
         '/api': { target, changeOrigin: true },
         '/app': { target, changeOrigin: true },
         '/sso': { target, changeOrigin: true },

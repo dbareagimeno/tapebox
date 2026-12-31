@@ -1,11 +1,11 @@
-import { Heart, Home, Library, ListMusic, Music2, Search, Settings } from 'lucide-react';
+import { Heart, Home, Library, ListMusic, ListPlus, Music2, Search, Settings } from 'lucide-react';
 import { getPlaylists } from '../api/playlists';
 import type { Route } from '../domain/types';
 import { useNavigation } from '../state/NavigationContext';
 import { usePlayer } from '../state/PlayerContext';
 import { useLoad } from '../state/useLoad';
 
-type TabId = 'home' | 'search' | 'library' | 'favorites' | 'playlists';
+type TabId = 'home' | 'search' | 'library' | 'requests' | 'favorites' | 'playlists';
 
 interface Item {
   id: TabId;
@@ -23,6 +23,7 @@ const ITEMS: Item[] = [
     icon: Library,
     route: { view: 'library', tab: 'albums' },
   },
+  { id: 'requests', label: 'Pedir', icon: ListPlus, route: { view: 'requests' } },
 ];
 
 /** Shortcuts to parts of the library, where there is room for them. */
@@ -45,7 +46,10 @@ const DESKTOP_ITEMS: Item[] = [
 /** Albums, artists and playlists are part of the library. */
 function useActiveTab(): TabId {
   const { route } = useNavigation();
-  return route.view === 'home' || route.view === 'search' ? route.view : 'library';
+  if (route.view === 'home' || route.view === 'search' || route.view === 'requests') {
+    return route.view;
+  }
+  return 'library';
 }
 
 /** The same, but with favorites and playlists apart. */

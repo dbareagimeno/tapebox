@@ -27,6 +27,7 @@ import { ArtistView } from '../views/ArtistView';
 import { HomeView } from '../views/HomeView';
 import { LibraryView } from '../views/LibraryView';
 import { PlaylistView } from '../views/PlaylistView';
+import { RequestsView } from '../views/RequestsView';
 import { SearchView } from '../views/SearchView';
 
 function CurrentView() {
@@ -40,6 +41,8 @@ function CurrentView() {
       return <SearchView search={search} />;
     case 'library':
       return <LibraryView tab={route.tab} />;
+    case 'requests':
+      return <RequestsView />;
     case 'album':
       return <AlbumView key={route.id} id={route.id} />;
     case 'artist':

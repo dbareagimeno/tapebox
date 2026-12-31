@@ -68,6 +68,7 @@ export type Route =
   | { view: 'home' }
   | { view: 'search' }
   | { view: 'library'; tab?: LibraryTab }
+  | { view: 'requests' }
   | { view: 'album'; id: string }
   | { view: 'artist'; id: string }
   | { view: 'playlist'; id: string };
